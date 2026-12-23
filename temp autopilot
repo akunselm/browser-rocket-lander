@@ -1,0 +1,158 @@
+
+      // ============================================================
+      // 7. 3D AUTOPILOT CONTROLLER (PD + Hover-Slam)
+      // ============================================================
+      // Persistent PID state (reset these when resetting/spawning the rocket)
+const pid3D = {
+    intX: 0,
+    intZ: 0,
+    intVy: 0,
+    intRx: 0,
+    intRz: 0
+};
+
+function resetAutopilot3D() {
+    pid3D.intX = 0;
+    pid3D.intZ = 0;
+    pid3D.intVy = 0;
+    pid3D.intRx = 0;
+    pid3D.intRz = 0;
+}
+
+function computeAutopilot3D(dt = 1 / 60) {
+    if (rocket.fuel <= 0) {
+        autopilotPhase = 'FUEL DEPLETED';
+        return { throttle: 0, rcsX: 0, rcsZ: 0 };
+    }
+
+    const alt = rocket.altitude;
+    const m = rocket.mass;
+    const maxAccel = MAX_THRUST / m;
+    const netUpAccel = Math.max(1.0, maxAccel - GRAVITY);
+    const horizDist = Math.hypot(rocket.x, rocket.z);
+
+    // =========================================================
+    // 1. Horizontal Guidance PID -> target pad center (0, 0)
+    // =========================================================
+    const kpPos = 0.5;
+    const kiPos = 0.08; // Eliminates steady-state offset from constant wind/tilt bias
+    const maxApSpd = 11.5;
+    const maxPosInt = 4.0; // Caps integral windup contribution (m/s)
+
+    // Only integrate position error when close enough to not saturate maxApSpd
+    if (Math.abs(rocket.x) < 25) {
+        pid3D.intX = Math.max(-maxPosInt / kiPos, Math.min(maxPosInt / kiPos, pid3D.intX - rocket.x * dt));
+    } else {
+        pid3D.intX *= 0.95; // Bleed off during long-range transit
+    }
+
+    if (Math.abs(rocket.z) < 25) {
+        pid3D.intZ = Math.max(-maxPosInt / kiPos, Math.min(maxPosInt / kiPos, pid3D.intZ - rocket.z * dt));
+    } else {
+        pid3D.intZ *= 0.95;
+    }
+
+    let vxDes = Math.max(-maxApSpd, Math.min(maxApSpd, -kpPos * rocket.x + kiPos * pid3D.intX));
+    let vzDes = Math.max(-maxApSpd, Math.min(maxApSpd, -kpPos * rocket.z + kiPos * pid3D.intZ));
+
+    const windAx = windEnabled ? (WIND_DRAG_COEFF * (wind.curX - rocket.vx)) / m : 0;
+    const windAz = windEnabled ? (WIND_DRAG_COEFF * (wind.curZ - rocket.vz)) / m : 0;
+
+    // Velocity P-term acts as the D-term for position
+    let axCmd = 1.65 * (vxDes - rocket.vx) - windAx;
+    let azCmd = 1.65 * (vzDes - rocket.vz) - windAz;
+
+    const maxLat = maxAccel * 0.52;
+    const latMag = Math.hypot(axCmd, azCmd);
+    if (latMag > maxLat) {
+        axCmd = (axCmd / latMag) * maxLat;
+        azCmd = (azCmd / latMag) * maxLat;
+    }
+
+    // =========================================================
+    // 2. Vertical Hover-Slam PID
+    // =========================================================
+    const cushionAlt = Math.max(0, alt - 0.6);
+    const vyDes = alt < 2.5 
+        ? -1.1 
+        : -Math.sqrt(2 * netUpAccel * 0.72 * cushionAlt) - 0.85;
+
+    const errVy = vyDes - rocket.vy;
+    const kpVy = 5;
+    const kiVy = 0.45; // Compensates for fuel mass loss & thrust angle cosine loss
+    const maxVyInt = 3.5; // Caps integral acceleration contribution (m/s^2)
+
+    // Only integrate vertical velocity error when below 45m (active landing burn)
+    if (alt < 45 && Math.abs(errVy) < 6.0) {
+        pid3D.intVy = Math.max(-maxVyInt / kiVy, Math.min(maxVyInt / kiVy, pid3D.intVy + errVy * dt));
+    } else {
+        pid3D.intVy = 0;
+    }
+
+    let ayCmd = Math.max(0, kpVy * errVy + kiVy * pid3D.intVy + GRAVITY);
+
+    // Determine human-readable GNC phase for HUD
+    if (alt < 12) autopilotPhase = 'FINAL APPROACH';
+    else if (alt < 26 && rocket.tiltAngleRad < 0.22) autopilotPhase = 'ALIGNING';
+    else if (horizDist > 12) autopilotPhase = 'TRANSLATING';
+    else autopilotPhase = 'BRAKING';
+
+    // =========================================================
+    // 3. Map desired acceleration vector to target pitch & roll
+    // =========================================================
+    let targetRz = Math.atan2(-axCmd, Math.max(0.8, ayCmd));
+    let targetRx = Math.atan2(azCmd, Math.max(0.8, ayCmd));
+
+    const maxTilt = (30 * Math.PI) / 180;
+    targetRx = Math.max(-maxTilt, Math.min(maxTilt, targetRx));
+    targetRz = Math.max(-maxTilt, Math.min(maxTilt, targetRz));
+
+    // Terminal upright lock below 9m for clean touchdown
+    if (alt < 9.0) {
+        const factor = Math.max(0, (alt - 2.2) / 6.8);
+        targetRx *= factor;
+        targetRz *= factor;
+    }
+
+    // =========================================================
+    // 4. Attitude PID Control (Pitch rx & Roll rz)
+    // =========================================================
+    const kpAtt = 7.0;
+    const kiAtt = 1.2; // Trims out aerodynamic torque / CoM offset
+    const kdAtt = 4.4;
+    const maxAttInt = 0.35; // Caps integral RCS torque authority
+
+    const errRx = targetRx - rocket.rx;
+    const errRz = targetRz - rocket.rz;
+
+    // Only integrate attitude error within ~15 deg (0.26 rad) to prevent swing-past overshoot
+    if (Math.abs(errRx) < 0.26) {
+        pid3D.intRx = Math.max(-maxAttInt / kiAtt, Math.min(maxAttInt / kiAtt, pid3D.intRx + errRx * dt));
+    } else {
+        pid3D.intRx *= 0.9;
+    }
+
+    if (Math.abs(errRz) < 0.26) {
+        pid3D.intRz = Math.max(-maxAttInt / kiAtt, Math.min(maxAttInt / kiAtt, pid3D.intRz + errRz * dt));
+    } else {
+        pid3D.intRz *= 0.9;
+    }
+
+    const rcsX = Math.max(-1, Math.min(1, kpAtt * errRx + kiAtt * pid3D.intRx - kdAtt * rocket.wx));
+    const rcsZ = Math.max(-1, Math.min(1, kpAtt * errRz + kiAtt * pid3D.intRz - kdAtt * rocket.wz));
+
+    // =========================================================
+    // 5. Throttle Magnitude
+    // =========================================================
+    const thrustMag = Math.hypot(axCmd, ayCmd, azCmd);
+    let throttleCmd = thrustMag / maxAccel;
+
+    if (alt < 38 && rocket.vy < -14.5) throttleCmd = 1.0;
+    if (rocket.tiltAngleRad > 1.05 && alt < 65) throttleCmd = 0.0;
+
+    return {
+        throttle: Math.max(0, Math.min(1, throttleCmd)),
+        rcsX,
+        rcsZ
+    };
+}
