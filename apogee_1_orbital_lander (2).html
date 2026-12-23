@@ -1,0 +1,2385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>APOGEE-1 // ASDS-01 LIVE RECOVERY</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #060a12;
+      --glass-bg: rgba(8, 13, 22, 0.78);
+      --glass-border: rgba(255, 255, 255, 0.15);
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      color: #f8fafc;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .broadcast-glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.52);
+    }
+
+    .btn-cast {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #cbd5e1;
+      transition: all 0.14s ease;
+      cursor: pointer;
+    }
+    .btn-cast:hover {
+      background: rgba(30, 41, 59, 0.95);
+      border-color: rgba(255, 255, 255, 0.42);
+      color: #ffffff;
+    }
+    .btn-cast:active {
+      transform: translateY(1px);
+    }
+    .btn-cast-active {
+      background: rgba(56, 189, 248, 0.24) !important;
+      border-color: #38bdf8 !important;
+      color: #e0f2fe !important;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+    }
+    .btn-cast-amber {
+      background: rgba(245, 158, 11, 0.22) !important;
+      border-color: #f59e0b !important;
+      color: #fef3c7 !important;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Transparent PiP frame: single WebGLRenderer renders inside via setViewport/setScissor */
+    #pip-frame {
+      position: relative;
+      width: 276px;
+      height: 162px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62);
+      cursor: pointer;
+      overflow: hidden;
+      background: transparent;
+      transition: border-color 0.15s ease;
+    }
+    #pip-frame:hover {
+      border-color: rgba(56, 189, 248, 0.88);
+    }
+    @media (max-width: 640px) {
+      #pip-frame {
+        width: 158px;
+        height: 98px;
+      }
+    }
+
+    #rfStaticOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      pointer-events: none;
+      opacity: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.14) 0px,
+        rgba(0, 0, 0, 0.18) 2px,
+        rgba(56, 189, 248, 0.08) 4px
+      );
+      transition: opacity 0.08s linear;
+    }
+
+    #losOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.1) 0px,
+        rgba(0, 0, 0, 0.34) 2px,
+        rgba(56, 189, 248, 0.08) 4px
+      );
+      backdrop-filter: contrast(1.45) saturate(0.18) blur(1px);
+    }
+
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.82); }
+    }
+    .live-dot {
+      animation: livePulse 1.2s ease-in-out infinite;
+    }
+
+    select.cast-select {
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #f8fafc;
+      outline: none;
+    }
+    select.cast-select:focus {
+      border-color: #38bdf8;
+    }
+
+    .milestone-step {
+      transition: all 0.2s ease;
+    }
+    .milestone-done {
+      color: #34d399;
+      border-color: rgba(52, 211, 153, 0.5);
+      background: rgba(16, 185, 129, 0.15);
+    }
+    .milestone-active {
+      color: #38bdf8;
+      border-color: rgba(56, 189, 248, 0.7);
+      background: rgba(56, 189, 248, 0.2);
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden bg-[#060a12]">
+
+  <!-- Single WebGLRenderer Viewport -->
+  <div id="viewport"></div>
+
+  <!-- Deck Camera RF Static Shimmer Overlay -->
+  <div id="rfStaticOverlay"></div>
+
+  <!-- Brief RF Signal Loss Overlay on Crash -->
+  <div id="losOverlay">
+    <div class="broadcast-glass rounded-lg px-6 py-3.5 border border-red-500/60 text-center">
+      <div class="font-mono-tech text-[11px] tracking-[0.26em] text-red-400 font-bold uppercase">LOS — SIGNAL LOST</div>
+      <div class="font-mono-tech text-lg sm:text-xl tracking-[0.2em] text-white font-bold mt-1">REACQUIRING TELEMETRY...</div>
+    </div>
+  </div>
+
+  <!-- TOP-LEFT: Broadcast Bug, Scenario Selector, Camera Switcher & Controls -->
+  <div class="fixed top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-col gap-1.5 pointer-events-none max-w-[92vw]">
+    <div class="broadcast-glass pointer-events-auto rounded-lg px-3 py-2 flex items-center gap-2.5 w-fit">
+      <div class="flex items-center gap-1.5 bg-red-600/95 px-2 py-0.5 rounded text-[10px] font-bold tracking-[0.18em] text-white uppercase">
+        <span class="w-1.5 h-1.5 rounded-full bg-white live-dot"></span>
+        LIVE
+      </div>
+      <div class="h-4 w-px bg-white/20"></div>
+      <div>
+        <div class="text-[11px] sm:text-xs font-extrabold tracking-[0.15em] text-white uppercase leading-tight">
+          APOGEE-1 <span class="text-slate-400 font-normal">//</span> ASDS-01 RECOVERY
+        </div>
+        <div class="flex items-center gap-2 mt-0.5 font-mono-tech text-[10px]">
+          <span id="missionClock" class="text-slate-200 font-semibold">T+ 08:14</span>
+          <span class="text-slate-500">|</span>
+          <span class="text-slate-300">WIND <span id="windReadout" class="text-sky-300 font-semibold">0.0 m/s</span></span>
+          <span class="text-slate-500 hidden sm:inline">|</span>
+          <span class="text-slate-300 hidden sm:inline">MASS <span id="massReadout" class="text-amber-300 font-semibold">27.5 t</span></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Camera Pills + Utility Strip -->
+    <div class="pointer-events-auto flex flex-wrap items-center gap-1">
+      <button data-cam="TRACKING" class="cam-pill btn-cast btn-cast-active rounded px-2 py-1 text-[10px] font-mono-tech font-bold uppercase">1 TRACK</button>
+      <button data-cam="BOOSTER" class="cam-pill btn-cast rounded px-2 py-1 text-[10px] font-mono-tech font-bold uppercase">2 BOOSTER</button>
+      <button data-cam="DECK" class="cam-pill btn-cast rounded px-2 py-1 text-[10px] font-mono-tech font-bold uppercase">3 DECK</button>
+      <button data-cam="ORBIT" class="cam-pill btn-cast rounded px-2 py-1 text-[10px] font-mono-tech font-bold uppercase">4 ORBIT</button>
+      <select id="scenarioSelect" class="cast-select rounded px-2 py-1 text-[10px] font-mono-tech uppercase cursor-pointer">
+        <option value="0">01 NOMINAL ENTRY</option>
+        <option value="1">02 HIGH CROSSRANGE</option>
+        <option value="2">03 STEEP TILT RECOVERY</option>
+        <option value="3">04 HEAVY CROSSWIND</option>
+        <option value="4">05 LOW-FUEL HOVER SLAM</option>
+        <option value="5">06 RANDOM SCENARIO</option>
+      </select>
+      <button id="chartBtn" class="btn-cast rounded px-2 py-1 text-[10px] font-mono-tech font-semibold uppercase" title="Flight Profile Chart (T)">CHART [T]</button>
+      <button id="infoBtn" class="btn-cast rounded px-2 py-1 text-[10px] font-mono-tech font-semibold uppercase" title="How It Works (?)">?</button>
+      <button id="soundBtn" class="btn-cast rounded px-2 py-1 text-[10px] font-mono-tech font-semibold uppercase" title="Toggle Audio (M)">SFX [M]</button>
+    </div>
+
+    <!-- Collapsible Manual Controls Legend -->
+    <div id="keyHintBox" class="broadcast-glass pointer-events-auto rounded-lg px-2.5 py-1 hidden lg:flex items-center gap-2 font-mono-tech text-[10px] text-slate-300 w-fit">
+      <span><b class="text-white">SPACE/SHIFT</b> Burn</span>
+      <span class="text-slate-600">|</span>
+      <span><b class="text-white">WASD/ARROWS</b> Pitch &amp; Roll</span>
+      <span class="text-slate-600">|</span>
+      <span><b class="text-white">L</b> Legs</span>
+      <span class="text-slate-600">|</span>
+      <span><b class="text-white">P</b> Autopilot</span>
+      <span class="text-slate-600">|</span>
+      <span><b class="text-white">1-4/C</b> Cam</span>
+      <span class="text-slate-600">|</span>
+      <span><b class="text-white">R</b> Reset</span>
+      <button id="hideHintBtn" class="text-slate-400 hover:text-white ml-1" title="Hide Controls">&times;</button>
+    </div>
+  </div>
+
+  <!-- TOP-RIGHT: Live Picture-in-Picture (PiP) + Toggleable Telemetry Chart -->
+  <div class="fixed top-3 right-3 sm:top-4 sm:right-4 z-20 flex flex-col items-end gap-2 pointer-events-none">
+    <div id="pip-frame" class="pointer-events-auto" title="Click to swap Main and PiP Cameras">
+      <div class="absolute top-0 left-0 right-0 px-2.5 py-1.5 bg-gradient-to-b from-black/80 to-transparent flex items-center justify-between pointer-events-none">
+        <div class="flex items-center gap-1.5 font-mono-tech text-[9px] sm:text-[10px] font-bold tracking-[0.14em] text-white uppercase">
+          <span class="w-1.5 h-1.5 rounded-full bg-red-500 live-dot"></span>
+          <span id="pipLabel">DECK CAM // LIVE</span>
+        </div>
+        <span class="font-mono-tech text-[9px] text-sky-300 font-semibold hidden sm:inline">CLICK SWAP</span>
+      </div>
+      <button id="pipHideBtn" class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 hover:bg-black text-[9px] font-mono-tech text-slate-300 border border-white/15" title="Hide PiP">
+        HIDE
+      </button>
+    </div>
+
+    <button id="pipShowBtn" class="hidden pointer-events-auto broadcast-glass btn-cast rounded-lg px-2.5 py-1 font-mono-tech text-[10px] font-bold tracking-wider uppercase">
+      + SHOW PIP CAM
+    </button>
+
+    <!-- Toggleable Flight Profile Chart (Alt vs Vertical Speed) -->
+    <div id="chartPanel" class="hidden pointer-events-auto broadcast-glass rounded-xl p-3 w-72 sm:w-80">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="font-mono-tech text-[10px] font-bold tracking-[0.14em] text-sky-300 uppercase">FLIGHT PROFILE (ALT vs V-SPD)</span>
+        <button id="closeChartBtn" class="text-slate-400 hover:text-white text-sm leading-none px-1">&times;</button>
+      </div>
+      <div class="relative w-full h-36 bg-[#050911] rounded-lg border border-white/10 overflow-hidden">
+        <canvas id="chartCanvas" width="304" height="144" class="w-full h-full"></canvas>
+      </div>
+      <div class="flex items-center justify-between font-mono-tech text-[9px] text-slate-400 mt-1.5">
+        <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-0.5 bg-sky-400"></span> CURRENT</span>
+        <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-0.5 bg-slate-500"></span> PREVIOUS</span>
+        <span class="flex items-center gap-1"><span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span> SAFE ZONE</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- POST-LANDING OUTCOME CARD -->
+  <div id="outcomeOverlay" class="pointer-events-none fixed inset-0 z-30 flex items-center justify-center p-4 hidden">
+    <div id="outcomeCard" class="broadcast-glass pointer-events-auto rounded-2xl p-6 max-w-md w-full text-center border-2">
+      <div id="outcomeBadge" class="inline-block px-3 py-0.5 rounded-full font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase mb-2"></div>
+      <h2 id="outcomeTitle" class="text-2xl font-extrabold tracking-[0.12em] uppercase font-mono-tech"></h2>
+      <p id="outcomeDesc" class="text-xs sm:text-sm text-slate-300 mt-1.5 mb-4"></p>
+
+      <div class="grid grid-cols-4 gap-2 font-mono-tech text-xs bg-black/50 rounded-xl p-3 mb-5 border border-white/10">
+        <div>
+          <div class="text-slate-400 text-[9px]">V-SPD</div>
+          <div id="resVy" class="font-bold mt-0.5">--</div>
+        </div>
+        <div>
+          <div class="text-slate-400 text-[9px]">H-SPD</div>
+          <div id="resVh" class="font-bold mt-0.5">--</div>
+        </div>
+        <div>
+          <div class="text-slate-400 text-[9px]">TILT</div>
+          <div id="resTilt" class="font-bold mt-0.5">--</div>
+        </div>
+        <div>
+          <div class="text-slate-400 text-[9px]">OFFSET</div>
+          <div id="resDist" class="font-bold mt-0.5">--</div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-center gap-2.5">
+        <button id="outcomeRetryBtn" class="btn-cast btn-cast-active rounded-lg px-5 py-2 text-xs font-mono-tech font-bold uppercase tracking-wider">
+          RELAUNCH (R)
+        </button>
+        <button id="outcomeAutoBtn" class="btn-cast rounded-lg px-4 py-2 text-xs font-mono-tech font-bold uppercase tracking-wider">
+          RUN AUTOPILOT
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HOW IT WORKS MODAL (?) -->
+  <div id="infoModal" class="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 hidden">
+    <div class="broadcast-glass rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 border border-white/20">
+      <div class="flex items-center justify-between border-b border-white/15 pb-3 mb-4">
+        <div>
+          <h3 class="text-base sm:text-lg font-extrabold tracking-[0.14em] text-white font-mono-tech uppercase">APOGEE-1 // GNC &amp; PHYSICS ARCHITECTURE</h3>
+          <p class="text-xs text-slate-400 mt-0.5">Fixed-Timestep 3D Rigid-Body Simulation &amp; Cascaded PD Hover-Slam Autopilot</p>
+        </div>
+        <button id="closeInfoBtn" class="btn-cast rounded-md px-2.5 py-1 text-sm">&times;</button>
+      </div>
+
+      <div class="space-y-3.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <div class="bg-black/40 rounded-xl p-3.5 border border-white/10">
+          <h4 class="text-sky-300 font-mono-tech text-[11px] font-bold uppercase tracking-wider mb-1">1. Fixed-Timestep 3D Physics (dt = 1/60s)</h4>
+          <p>
+            All forces and torques integrate on a deterministic <code class="text-amber-300">1/60 s</code> accumulator loop so trajectories never vary with monitor refresh rate.
+            Gravity (<code class="text-amber-300">9.81 m/s²</code>), variable mass (<code class="text-amber-300">18,000 kg dry + 9,500 kg propellant</code>), mass-dependent moment of inertia, gimbaled thrust (<code class="text-amber-300">680 kN</code>), quadratic air drag, and dynamic 3D ocean wind gusts are simulated directly.
+          </p>
+        </div>
+
+        <div class="bg-black/40 rounded-xl p-3.5 border border-white/10">
+          <h4 class="text-sky-300 font-mono-tech text-[11px] font-bold uppercase tracking-wider mb-1">2. Continuous Hover-Slam Vertical Braking</h4>
+          <p>
+            During upper descent, the engine stays off while titanium grid fins and cold-gas nitrogen RCS orient the booster. Each tick, the autopilot computes required vertical braking acceleration:
+            <code class="block mt-1.5 p-2 rounded-lg bg-black/60 text-emerald-300 font-mono-tech text-xs">
+              a_req = v_y² / (2 * h_eff) + g
+            </code>
+            Ignition triggers cleanly as required braking approaches available thrust, transitioning into a smooth terminal flare (<code class="text-amber-300">target Vy = -1.6 m/s</code>) with automatic <code class="text-emerald-300">MECO</code> at deck contact.
+          </p>
+        </div>
+
+        <div class="bg-black/40 rounded-xl p-3.5 border border-white/10">
+          <h4 class="text-sky-300 font-mono-tech text-[11px] font-bold uppercase tracking-wider mb-1">3. Cascaded 3D PD Guidance &amp; Safe Envelope</h4>
+          <p>
+            Horizontal position/velocity errors relative to the ASDS-01 bullseye <code class="text-amber-300">(0, 0)</code> produce a desired tilt vector (clamped to <code class="text-amber-300">22°</code>, tightening to <code class="text-amber-300">6°</code> near the deck and <code class="text-amber-300">0°</code> right before contact) while compensating for wind drift. Touchdown counts only if <code class="text-emerald-300">|Vy| &le; 4.5 m/s</code>, <code class="text-emerald-300">Vh &le; 3.0 m/s</code>, <code class="text-emerald-300">Tilt &le; 7.0°</code>, <code class="text-emerald-300">Offset &le; 14.0 m</code>, and legs are deployed.
+          </p>
+        </div>
+      </div>
+
+      <div class="mt-5 flex justify-end">
+        <button id="infoOkBtn" class="btn-cast btn-cast-active rounded-lg px-4 py-2 text-xs font-mono-tech font-bold uppercase tracking-wider">
+          CLOSE
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOBILE ON-SCREEN TOUCH CONTROLS -->
+  <div class="fixed bottom-32 left-3 right-3 z-20 flex justify-between pointer-events-none sm:hidden">
+    <div class="grid grid-cols-3 gap-1 pointer-events-auto">
+      <div></div>
+      <button id="touchPitchFwd" class="btn-cast rounded-lg w-10 h-10 text-sm font-bold">↑</button>
+      <div></div>
+      <button id="touchRollLeft" class="btn-cast rounded-lg w-10 h-10 text-sm font-bold">←</button>
+      <button id="touchPitchBack" class="btn-cast rounded-lg w-10 h-10 text-sm font-bold">↓</button>
+      <button id="touchRollRight" class="btn-cast rounded-lg w-10 h-10 text-sm font-bold">→</button>
+    </div>
+    <button id="touchThrust" class="btn-cast pointer-events-auto rounded-xl px-4 h-12 self-end text-xs font-mono-tech font-bold text-amber-300 border-amber-400/60">
+      BURN
+    </button>
+  </div>
+
+  <!-- BOTTOM FROSTED-GLASS WEBCAST TELEMETRY BAR -->
+  <div class="fixed bottom-0 left-0 right-0 z-20 p-2 sm:p-3 pointer-events-none">
+    <div class="broadcast-glass pointer-events-auto rounded-xl px-3 py-2 sm:px-4 sm:py-2.5 max-w-[1440px] mx-auto flex flex-wrap lg:flex-nowrap items-center justify-between gap-3">
+
+      <!-- LEFT: Twin Circular SVG Gauges (SPEED & ALTITUDE) + Attitude Silhouette -->
+      <div class="flex items-center gap-3 shrink-0">
+        <!-- SPEED GAUGE -->
+        <div class="relative w-16 h-16 sm:w-[72px] sm:h-[72px] flex items-center justify-center">
+          <svg class="w-full h-full -rotate-90" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="33" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4.5" />
+            <circle id="gaugeSpeedArc" cx="40" cy="40" r="33" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="207.35" stroke-dashoffset="207.35" />
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center text-center leading-none">
+            <span class="text-[7px] font-bold tracking-[0.14em] text-slate-400 uppercase">SPEED</span>
+            <span id="gaugeSpeedVal" class="font-mono-tech text-xs sm:text-sm font-bold text-white mt-0.5">0</span>
+            <span id="gaugeSpeedKmh" class="text-[7px] font-mono-tech text-sky-300 mt-0.5">0 KM/H</span>
+          </div>
+        </div>
+
+        <!-- ALTITUDE GAUGE -->
+        <div class="relative w-16 h-16 sm:w-[72px] sm:h-[72px] flex items-center justify-center">
+          <svg class="w-full h-full -rotate-90" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="33" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4.5" />
+            <circle id="gaugeAltArc" cx="40" cy="40" r="33" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="207.35" stroke-dashoffset="207.35" />
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center text-center leading-none">
+            <span class="text-[7px] font-bold tracking-[0.14em] text-slate-400 uppercase">ALTITUDE</span>
+            <span id="gaugeAltVal" class="font-mono-tech text-xs sm:text-sm font-bold text-white mt-0.5">0</span>
+            <span class="text-[7px] font-mono-tech text-slate-400 mt-0.5">METERS</span>
+          </div>
+        </div>
+
+        <!-- Live Attitude Tilt Silhouette -->
+        <div class="hidden sm:flex flex-col items-center justify-center w-14 h-16 bg-black/35 rounded-lg border border-white/10">
+          <svg width="38" height="46" viewBox="0 0 40 52" class="overflow-visible">
+            <g id="attitudeGroup" transform="translate(20, 26) rotate(0)">
+              <rect x="-3.5" y="-14" width="7" height="24" rx="1.5" fill="#e2e8f0" />
+              <rect x="-3.5" y="-16" width="7" height="4" fill="#334155" />
+              <line x1="-3.5" y1="7" x2="-8" y2="13" stroke="#94a3b8" stroke-width="1.6" />
+              <line x1="3.5" y1="7" x2="8" y2="13" stroke="#94a3b8" stroke-width="1.6" />
+              <polygon id="attitudeFlame" points="-2.5,11 2.5,11 0,21" fill="#f97316" opacity="0" />
+            </g>
+          </svg>
+          <span id="attitudeDeg" class="font-mono-tech text-[9px] text-slate-300 -mt-1">0.0°</span>
+        </div>
+      </div>
+
+      <!-- CENTER: Mission Milestone Bar + GNC Phase + Safe Landing Envelope Pills -->
+      <div class="flex-1 min-w-[260px] flex flex-col items-center gap-1.5">
+        <!-- Mission Milestone Progress Strip -->
+        <div class="hidden md:flex items-center gap-1 font-mono-tech text-[8.5px] tracking-wider uppercase">
+          <span id="msEntry" class="milestone-step px-1.5 py-0.5 rounded border border-white/15 text-slate-400">ENTRY</span>
+          <span class="text-slate-600">›</span>
+          <span id="msSteer" class="milestone-step px-1.5 py-0.5 rounded border border-white/15 text-slate-400">GRID FIN STEER</span>
+          <span class="text-slate-600">›</span>
+          <span id="msBurn" class="milestone-step px-1.5 py-0.5 rounded border border-white/15 text-slate-400">LANDING BURN</span>
+          <span class="text-slate-600">›</span>
+          <span id="msLegs" class="milestone-step px-1.5 py-0.5 rounded border border-white/15 text-slate-400">LEGS DEPLOY</span>
+          <span class="text-slate-600">›</span>
+          <span id="msTouch" class="milestone-step px-1.5 py-0.5 rounded border border-white/15 text-slate-400">TOUCHDOWN</span>
+        </div>
+
+        <div class="flex items-center gap-2 font-mono-tech text-[10px]">
+          <span class="text-slate-400 uppercase">GNC:</span>
+          <span id="phasePill" class="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-bold tracking-[0.12em] uppercase">MANUAL</span>
+          <span class="text-slate-400 uppercase ml-1">THR:</span>
+          <span id="throttleReadout" class="text-amber-300 font-bold w-8">0%</span>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-1 font-mono-tech text-[9px] sm:text-[10px]">
+          <span id="pillVy" class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">V-SPD 0.0 / 4.5</span>
+          <span id="pillVh" class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">H-SPD 0.0 / 3.0</span>
+          <span id="pillTilt" class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">TILT 0.0° / 7.0°</span>
+          <span id="pillOffset" class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">OFF 0.0 / 14.0M</span>
+          <span id="pillLegs" class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/45 text-amber-300">LEGS STOWED</span>
+        </div>
+      </div>
+
+      <!-- RIGHT: Fuel Gauge, Manual Throttle Slider + Quick Action Buttons -->
+      <div class="flex flex-col gap-1.5 items-end shrink-0">
+        <div class="flex items-center gap-2 w-full justify-end font-mono-tech text-[10px]">
+          <span class="text-slate-400">LOX / RP-1</span>
+          <div class="w-24 sm:w-28 h-2.5 bg-white/10 rounded-full overflow-hidden border border-white/15">
+            <div id="fuelBar" class="h-full bg-gradient-to-r from-sky-400 to-white transition-all duration-75" style="width: 100%;"></div>
+          </div>
+          <span id="fuelPct" class="text-white font-bold w-8 text-right">100%</span>
+        </div>
+
+        <div class="flex items-center justify-end gap-1.5">
+          <button id="autopilotBtn" class="btn-cast rounded px-2.5 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider" title="Toggle Autopilot (P)">
+            AUTOPILOT [P]
+          </button>
+          <button id="legsBtn" class="btn-cast rounded px-2.5 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider" title="Deploy Landing Legs (L)">
+            LEGS [L]
+          </button>
+          <button id="resetBtn" class="btn-cast rounded px-2.5 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider" title="Reset Simulation (R)">
+            RESET [R]
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. PHYSICS & MISSION CONSTANTS
+      // ============================================================
+      const FIXED_DT = 1 / 60;           // Deterministic 60Hz physics step
+      const GRAVITY = 9.81;              // Earth gravity (m/s^2)
+      const DRY_MASS = 18000;            // kg
+      const MAX_FUEL = 9500;             // kg
+      const MAX_THRUST = 680000;         // N (TWR ~2.52 wet, ~3.85 dry)
+      const FUEL_BURN_RATE = 460;        // kg/s at 100% throttle
+      const BOOSTER_HEIGHT = 22.0;       // meters
+      const COM_HEIGHT = 10.5;           // meters above bottom landing plane
+      const WIND_DRAG_COEFF = 260.0;     // N per m/s
+      const AERO_DRAG_COEFF = 1.6;       // Quadratic air drag
+
+      // Safe Touchdown Envelope (shown on HUD)
+      const SAFE_MAX_VY = 4.5;           // m/s
+      const SAFE_MAX_VH = 3.0;           // m/s
+      const SAFE_MAX_TILT_DEG = 7.0;     // degrees
+      const SAFE_MAX_OFFSET = 14.0;      // meters from ASDS-01 center
+
+      // 5 Distinct Preset Scenarios + Random
+      const SCENARIOS = [
+        { name: '01 NOMINAL ENTRY',       x: -24, y: 260, z: 14,  vx: 4.5,  vy: -36, vz: -2.5, rxDeg: -8,  rzDeg: -11, fuel: 9500, windX: 2.5,  windZ: -1.5 },
+        { name: '02 HIGH CROSSRANGE',     x: 74,  y: 280, z: -36, vx: -12,  vy: -34, vz: 6.5,  rxDeg: 10,  rzDeg: 16,  fuel: 9500, windX: -2.5, windZ: 2.0  },
+        { name: '03 STEEP TILT RECOVERY', x: -18, y: 310, z: -14, vx: 4.0,  vy: -52, vz: 3.0,  rxDeg: 18,  rzDeg: -22, fuel: 9500, windX: -3.0, windZ: 2.5  },
+        { name: '04 HEAVY CROSSWIND',     x: 34,  y: 265, z: -20, vx: -5.0, vy: -35, vz: 3.5,  rxDeg: 6,   rzDeg: 10,  fuel: 9500, windX: 14.0, windZ: -7.0 },
+        { name: '05 LOW-FUEL HOVER SLAM', x: -14, y: 190, z: 10,  vx: 3.0,  vy: -44, vz: -2.0, rxDeg: -5,  rzDeg: -8,  fuel: 4800, windX: 2.0,  windZ: -1.5 }
+      ];
+
+      // ============================================================
+      // 2. DOM REFERENCES
+      // ============================================================
+      const viewport = document.getElementById('viewport');
+      const pipFrame = document.getElementById('pip-frame');
+      const pipLabel = document.getElementById('pipLabel');
+      const pipHideBtn = document.getElementById('pipHideBtn');
+      const pipShowBtn = document.getElementById('pipShowBtn');
+      const losOverlay = document.getElementById('losOverlay');
+      const rfStaticOverlay = document.getElementById('rfStaticOverlay');
+
+      const elClock = document.getElementById('missionClock');
+      const elPhasePill = document.getElementById('phasePill');
+      const elThrottleReadout = document.getElementById('throttleReadout');
+      const elMassReadout = document.getElementById('massReadout');
+      const elGaugeSpeedArc = document.getElementById('gaugeSpeedArc');
+      const elGaugeSpeedVal = document.getElementById('gaugeSpeedVal');
+      const elGaugeSpeedKmh = document.getElementById('gaugeSpeedKmh');
+      const elGaugeAltArc = document.getElementById('gaugeAltArc');
+      const elGaugeAltVal = document.getElementById('gaugeAltVal');
+      const elAttGroup = document.getElementById('attitudeGroup');
+      const elAttFlame = document.getElementById('attitudeFlame');
+      const elAttDeg = document.getElementById('attitudeDeg');
+
+      const elMsEntry = document.getElementById('msEntry');
+      const elMsSteer = document.getElementById('msSteer');
+      const elMsBurn = document.getElementById('msBurn');
+      const elMsLegs = document.getElementById('msLegs');
+      const elMsTouch = document.getElementById('msTouch');
+
+      const elPillVy = document.getElementById('pillVy');
+      const elPillVh = document.getElementById('pillVh');
+      const elPillTilt = document.getElementById('pillTilt');
+      const elPillOffset = document.getElementById('pillOffset');
+      const elPillLegs = document.getElementById('pillLegs');
+
+      const elFuelBar = document.getElementById('fuelBar');
+      const elFuelPct = document.getElementById('fuelPct');
+      const elWindReadout = document.getElementById('windReadout');
+
+      const autopilotBtn = document.getElementById('autopilotBtn');
+      const legsBtn = document.getElementById('legsBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const scenarioSelect = document.getElementById('scenarioSelect');
+      const chartBtn = document.getElementById('chartBtn');
+      const infoBtn = document.getElementById('infoBtn');
+      const soundBtn = document.getElementById('soundBtn');
+      const camPills = document.querySelectorAll('.cam-pill');
+
+      const chartPanel = document.getElementById('chartPanel');
+      const chartCanvas = document.getElementById('chartCanvas');
+      const chartCtx = chartCanvas.getContext('2d');
+      const closeChartBtn = document.getElementById('closeChartBtn');
+
+      const infoModal = document.getElementById('infoModal');
+      const closeInfoBtn = document.getElementById('closeInfoBtn');
+      const infoOkBtn = document.getElementById('infoOkBtn');
+
+      const outcomeOverlay = document.getElementById('outcomeOverlay');
+      const outcomeCard = document.getElementById('outcomeCard');
+      const outcomeBadge = document.getElementById('outcomeBadge');
+      const outcomeTitle = document.getElementById('outcomeTitle');
+      const outcomeDesc = document.getElementById('outcomeDesc');
+      const resVy = document.getElementById('resVy');
+      const resVh = document.getElementById('resVh');
+      const resTilt = document.getElementById('resTilt');
+      const resDist = document.getElementById('resDist');
+      const outcomeRetryBtn = document.getElementById('outcomeRetryBtn');
+      const outcomeAutoBtn = document.getElementById('outcomeAutoBtn');
+      const keyHintBox = document.getElementById('keyHintBox');
+      const hideHintBtn = document.getElementById('hideHintBtn');
+
+      // ============================================================
+      // 3. PROCEDURAL WEB AUDIO BROADCAST SOUNDSCAPE
+      // ============================================================
+      let audioCtx = null;
+      let soundEnabled = true;
+      let engineGain = null;
+      let engineFilter = null;
+      let crackleGain = null;
+      let rcsGain = null;
+      let oceanGain = null;
+
+      function initAudio() {
+        if (audioCtx) return;
+        try {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContext();
+          const bufLen = audioCtx.sampleRate * 2;
+          const noiseBuf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+          const data = noiseBuf.getChannelData(0);
+          for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+
+          // Deep Rocket Rumble
+          const engSrc = audioCtx.createBufferSource();
+          engSrc.buffer = noiseBuf;
+          engSrc.loop = true;
+          engineFilter = audioCtx.createBiquadFilter();
+          engineFilter.type = 'lowpass';
+          engineFilter.frequency.value = 140;
+          engineGain = audioCtx.createGain();
+          engineGain.gain.value = 0;
+          engSrc.connect(engineFilter);
+          engineFilter.connect(engineGain);
+          engineGain.connect(audioCtx.destination);
+          engSrc.start();
+
+          // Supersonic Exhaust Crackle
+          const crkSrc = audioCtx.createBufferSource();
+          crkSrc.buffer = noiseBuf;
+          crkSrc.loop = true;
+          const crkFilter = audioCtx.createBiquadFilter();
+          crkFilter.type = 'bandpass';
+          crkFilter.frequency.value = 640;
+          crkFilter.Q.value = 0.75;
+          crackleGain = audioCtx.createGain();
+          crackleGain.gain.value = 0;
+          crkSrc.connect(crkFilter);
+          crkFilter.connect(crackleGain);
+          crackleGain.connect(audioCtx.destination);
+          crkSrc.start();
+
+          // Cold-Gas Nitrogen RCS Hiss
+          const rcsSrc = audioCtx.createBufferSource();
+          rcsSrc.buffer = noiseBuf;
+          rcsSrc.loop = true;
+          const rcsFilter = audioCtx.createBiquadFilter();
+          rcsFilter.type = 'highpass';
+          rcsFilter.frequency.value = 2300;
+          rcsGain = audioCtx.createGain();
+          rcsGain.gain.value = 0;
+          rcsSrc.connect(rcsFilter);
+          rcsFilter.connect(rcsGain);
+          rcsGain.connect(audioCtx.destination);
+          rcsSrc.start();
+
+          // Ocean Wind Ambience
+          const ocnSrc = audioCtx.createBufferSource();
+          ocnSrc.buffer = noiseBuf;
+          ocnSrc.loop = true;
+          const ocnFilter = audioCtx.createBiquadFilter();
+          ocnFilter.type = 'lowpass';
+          ocnFilter.frequency.value = 260;
+          oceanGain = audioCtx.createGain();
+          oceanGain.gain.value = 0.015;
+          ocnSrc.connect(ocnFilter);
+          ocnFilter.connect(oceanGain);
+          oceanGain.connect(audioCtx.destination);
+          ocnSrc.start();
+        } catch (e) {
+          audioCtx = null;
+        }
+      }
+
+      function updateAudio(throttle, rcsMag, camDist) {
+        if (!audioCtx || !soundEnabled) {
+          if (engineGain) engineGain.gain.setTargetAtTime(0, audioCtx ? audioCtx.currentTime : 0, 0.05);
+          if (crackleGain) crackleGain.gain.setTargetAtTime(0, audioCtx ? audioCtx.currentTime : 0, 0.05);
+          if (rcsGain) rcsGain.gain.setTargetAtTime(0, audioCtx ? audioCtx.currentTime : 0, 0.05);
+          if (oceanGain) oceanGain.gain.setTargetAtTime(0, audioCtx ? audioCtx.currentTime : 0, 0.05);
+          return;
+        }
+        const now = audioCtx.currentTime;
+        const prox = Math.max(0.25, Math.min(1.0, 110 / Math.max(25, camDist)));
+        const t = gameState === 'FLYING' ? throttle : 0;
+        const r = gameState === 'FLYING' ? rcsMag : 0;
+        engineGain.gain.setTargetAtTime(t * 0.28 * prox, now, 0.04);
+        engineFilter.frequency.setTargetAtTime(95 + t * 250, now, 0.05);
+        crackleGain.gain.setTargetAtTime(t * (0.05 + Math.random() * 0.05) * prox, now, 0.03);
+        rcsGain.gain.setTargetAtTime(Math.min(1, r) * 0.055, now, 0.025);
+        oceanGain.gain.setTargetAtTime(0.018, now, 0.2);
+      }
+
+      function playLegDeployClunk() {
+        if (!audioCtx || !soundEnabled) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(145, now);
+        osc.frequency.exponentialRampToValueAtTime(44, now + 0.24);
+        g.gain.setValueAtTime(0.18, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(g);
+        g.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.3);
+      }
+
+      function playExplosionSound() {
+        if (!audioCtx || !soundEnabled) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(96, now);
+        osc.frequency.exponentialRampToValueAtTime(16, now + 1.25);
+        g.gain.setValueAtTime(0.45, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+        osc.connect(g);
+        g.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 1.35);
+      }
+
+      function playTouchdownChime() {
+        if (!audioCtx || !soundEnabled) return;
+        const now = audioCtx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.09);
+          g.gain.setValueAtTime(0.07, now + i * 0.09);
+          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.5);
+          osc.connect(g);
+          g.connect(audioCtx.destination);
+          osc.start(now + i * 0.09);
+          osc.stop(now + i * 0.09 + 0.55);
+        });
+      }
+
+      // ============================================================
+      // 4. PROCEDURAL HIGH-RES sRGB CANVAS TEXTURES
+      // ============================================================
+      function createBoosterTexture() {
+        const c = document.createElement('canvas');
+        c.width = 1024;
+        c.height = 1024;
+        const ctx = c.getContext('2d');
+
+        // Crisp off-white aerospace paint (#f0f3f7)
+        ctx.fillStyle = '#f0f3f7';
+        ctx.fillRect(0, 0, 1024, 1024);
+
+        // Dark-charcoal interstage band at top (top 16%)
+        ctx.fillStyle = '#3c4552';
+        ctx.fillRect(0, 0, 1024, 165);
+
+        // Thin cobalt accent stripe below interstage
+        ctx.fillStyle = '#0284c7';
+        ctx.fillRect(0, 165, 1024, 14);
+
+        // Subtle panel seams
+        ctx.strokeStyle = 'rgba(30, 41, 59, 0.14)';
+        ctx.lineWidth = 2;
+        for (let y = 210; y < 1024; y += 68) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1024, y); ctx.stroke();
+        }
+
+        // Subtle realistic re-entry soot weathering along lower 35% (bright & readable)
+        const sootGrad = ctx.createLinearGradient(0, 1024, 0, 640);
+        sootGrad.addColorStop(0.0, 'rgba(118, 124, 134, 0.55)');
+        sootGrad.addColorStop(0.5, 'rgba(148, 154, 164, 0.28)');
+        sootGrad.addColorStop(1.0, 'rgba(148, 154, 164, 0.0)');
+        ctx.fillStyle = sootGrad;
+        ctx.fillRect(0, 640, 1024, 384);
+
+        for (let i = 0; i < 60; i++) {
+          const sx = Math.random() * 1024;
+          const sw = 4 + Math.random() * 12;
+          const sh = 140 + Math.random() * 240;
+          const g = ctx.createLinearGradient(0, 1024, 0, 1024 - sh);
+          g.addColorStop(0, `rgba(110, 116, 126, ${0.14 + Math.random() * 0.18})`);
+          g.addColorStop(1, 'rgba(110, 116, 126, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(sx, 1024 - sh, sw, sh);
+        }
+
+        // Raceway cable conduit
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(498, 179, 26, 845);
+
+        // Bold vertical "APOGEE-1" lettering on opposite sides
+        [250, 770].forEach((cx) => {
+          ctx.save();
+          ctx.translate(cx, 320);
+          ctx.fillStyle = '#0f2544';
+          ctx.font = 'bold 38px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          'APOGEE-1'.split('').forEach((ch, idx) => ctx.fillText(ch, 0, idx * 42));
+          ctx.strokeStyle = '#0284c7';
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(-24, -44); ctx.lineTo(0, -70); ctx.lineTo(24, -44);
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      function createBargeDeckTexture() {
+        const c = document.createElement('canvas');
+        c.width = 1024;
+        c.height = 1024;
+        const ctx = c.getContext('2d');
+
+        // Sunlit battleship-grey steel plate (#6f7b8a)
+        ctx.fillStyle = '#6f7b8a';
+        ctx.fillRect(0, 0, 1024, 1024);
+
+        // Subtle steel weld seams
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+        ctx.lineWidth = 2;
+        for (let i = 0; i <= 1024; i += 64) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 1024); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(1024, i); ctx.stroke();
+        }
+
+        // Faint center scorch mark
+        const scorch = ctx.createRadialGradient(512, 512, 16, 512, 512, 280);
+        scorch.addColorStop(0, 'rgba(38, 44, 52, 0.34)');
+        scorch.addColorStop(0.6, 'rgba(54, 62, 72, 0.16)');
+        scorch.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = scorch;
+        ctx.fillRect(0, 0, 1024, 1024);
+
+        // High-visibility yellow/black perimeter hazard border
+        ctx.strokeStyle = '#f5c83b';
+        ctx.lineWidth = 22;
+        ctx.strokeRect(24, 24, 976, 976);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 22;
+        ctx.setLineDash([28, 28]);
+        ctx.strokeRect(24, 24, 976, 976);
+        ctx.setLineDash([]);
+
+        // Crisp white & amber concentric landing target rings
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 20;
+        ctx.beginPath();
+        ctx.arc(512, 512, 330, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 12;
+        ctx.beginPath();
+        ctx.arc(512, 512, 185, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp White "X" Center Target
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 28;
+        ctx.beginPath();
+        ctx.moveTo(418, 418); ctx.lineTo(606, 606);
+        ctx.moveTo(606, 418); ctx.lineTo(418, 606);
+        ctx.stroke();
+
+        // Bold "ASDS-01" Deck Stencil
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 62px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('ASDS-01', 512, 124);
+        ctx.fillText('APOGEE RECOVERY', 512, 944);
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      // ============================================================
+      // 5. SINGLE WebGLRenderer, STRICT r128 APIs & GOLDEN-HOUR LIGHTING RIG
+      // ============================================================
+      const scene = new THREE.Scene();
+      scene.environment = null; // Explicitly null: NO PMREMGenerator, NO envMap
+
+      const mainCamera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.4, 7000);
+      const pipCamera = new THREE.PerspectiveCamera(52, 276 / 162, 0.25, 6000);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.physicallyCorrectLights = false;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      viewport.appendChild(renderer.domElement);
+
+      // Calibrated Golden-Hour Lighting Rig (Front-Three-Quarter Key Sun)
+      const ambientLight = new THREE.AmbientLight(0xdce8f8, 0.78);
+      scene.add(ambientLight);
+
+      const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x4f6d8a, 0.90);
+      scene.add(hemiLight);
+
+      const keySunPos = new THREE.Vector3(140, 115, 135);
+      const sunLight = new THREE.DirectionalLight(0xffe6c2, 1.85);
+      sunLight.position.copy(keySunPos);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 10;
+      sunLight.shadow.camera.far = 480;
+      sunLight.shadow.camera.left = -85;
+      sunLight.shadow.camera.right = 85;
+      sunLight.shadow.camera.top = 130;
+      sunLight.shadow.camera.bottom = -55;
+      sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.normalBias = 0.04;
+      scene.add(sunLight);
+
+      // Opposite Cool Sky Fill/Rim Light
+      const fillLight = new THREE.DirectionalLight(0x9ec8ff, 0.72);
+      fillLight.position.set(-120, 75, -100);
+      scene.add(fillLight);
+
+      // Dynamic Engine Exhaust PointLight
+      const engineLight = new THREE.PointLight(0xffa040, 0, 95, 1.5);
+      scene.add(engineLight);
+
+      // Sun direction for sky dome & ocean glint (warm golden sun on front-three-quarter horizon)
+      const shaderSunDir = new THREE.Vector3(0.66, 0.34, 0.67).normalize();
+
+      // ============================================================
+      // 6. GOLDEN-HOUR COASTAL SKY DOME & PHOTOREALISTIC ATLANTIC OCEAN
+      // ============================================================
+      const skyGeo = new THREE.SphereGeometry(5200, 40, 28);
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          uSunDir: { value: shaderSunDir },
+          uTime: { value: 0 }
+        },
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uSunDir;
+          uniform float uTime;
+          varying vec3 vWorldPos;
+
+          float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+          }
+          float noise(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            vec2 u = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+              u.y
+            );
+          }
+          float fbm(vec2 p) {
+            float v = 0.0, a = 0.5;
+            for (int i = 0; i < 4; i++) {
+              v += a * noise(p);
+              p = p * 2.04 + vec2(13.1, 7.7);
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          void main() {
+            vec3 dir = normalize(vWorldPos);
+            float h = max(clamp(dir.y, 0.0, 1.0), 0.0001);
+
+            // Golden-amber horizon -> soft rose/gold mid-sky -> deep sapphire zenith
+            vec3 zenith = vec3(0.05, 0.14, 0.32);
+            vec3 midSky = vec3(0.32, 0.44, 0.64);
+            vec3 horizon = vec3(0.98, 0.74, 0.48);
+            vec3 col = mix(horizon, midSky, pow(h, 0.36));
+            col = mix(col, zenith, pow(h, 1.10));
+
+            // Bright sun disc + Mie haze glow (NaN-safe pow)
+            float sunAmt = max(dot(dir, uSunDir), 0.0001);
+            col += vec3(1.0, 0.72, 0.42) * pow(sunAmt, 8.0) * 0.55;
+            col += vec3(1.0, 0.88, 0.68) * pow(sunAmt, 96.0) * 0.90;
+            col += vec3(1.0, 0.97, 0.88) * smoothstep(0.9986, 0.9996, sunAmt) * 2.4;
+
+            // Wispy drifting cloud layer
+            if (dir.y > 0.03) {
+              vec2 cloudUV = dir.xz / (dir.y + 0.16) * 1.15 + vec2(uTime * 0.004, uTime * 0.002);
+              float c = fbm(cloudUV * vec2(1.4, 2.2));
+              float cloudMask = smoothstep(0.49, 0.78, c) * smoothstep(0.03, 0.22, dir.y) * smoothstep(0.85, 0.25, dir.y);
+              vec3 cloudCol = mix(vec3(0.82, 0.84, 0.90), vec3(1.0, 0.82, 0.62), pow(sunAmt, 2.0));
+              col = mix(col, cloudCol, cloudMask * 0.46);
+            }
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+      // 6000m x 6000m Subdivided Atlantic Ocean Shader
+      const oceanGeo = new THREE.PlaneGeometry(6000, 6000, 180, 180);
+      oceanGeo.rotateX(-Math.PI / 2);
+
+      const oceanMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uSunDir: { value: shaderSunDir },
+          uEnginePos: { value: new THREE.Vector3(0, 60, 0) },
+          uEngineInt: { value: 0 }
+        },
+        vertexShader: `
+          uniform float uTime;
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          varying float vCrest;
+
+          vec3 gerstner(vec2 pos, vec2 dir, float steep, float wl, float spd, inout vec3 tangent, inout vec3 binormal, float atten) {
+            float k = 6.2831853 / wl;
+            float f = k * (dot(dir, pos) - spd * uTime);
+            float a = (steep / k) * atten;
+            float cosF = cos(f);
+            float sinF = sin(f);
+
+            tangent += vec3(-dir.x * dir.x * (steep * atten * sinF), dir.x * (steep * atten * cosF), -dir.x * dir.y * (steep * atten * sinF));
+            binormal += vec3(-dir.x * dir.y * (steep * atten * sinF), dir.y * (steep * atten * cosF), -dir.y * dir.y * (steep * atten * sinF));
+            return vec3(dir.x * (a * cosF), a * sinF, dir.y * (a * cosF));
+          }
+
+          void main() {
+            vec3 pos = position;
+            float dist = length(pos.xz);
+            float atten = 1.0 - smoothstep(450.0, 2400.0, dist);
+
+            vec3 tangent = vec3(1.0, 0.0, 0.0);
+            vec3 binormal = vec3(0.0, 0.0, 1.0);
+            vec3 disp = vec3(0.0);
+
+            disp += gerstner(pos.xz, normalize(vec2( 0.85,  0.52)), 0.14, 58.0, 6.2, tangent, binormal, atten);
+            disp += gerstner(pos.xz, normalize(vec2(-0.42,  0.91)), 0.11, 34.0, 5.1, tangent, binormal, atten);
+            disp += gerstner(pos.xz, normalize(vec2( 0.25, -0.96)), 0.09, 21.0, 4.3, tangent, binormal, atten);
+            disp += gerstner(pos.xz, normalize(vec2(-0.88, -0.47)), 0.07, 13.5, 3.6, tangent, binormal, atten);
+
+            pos += disp;
+            vCrest = clamp(disp.y * 0.55 + 0.35, 0.0, 1.0);
+            vNormal = normalize(cross(binormal, tangent));
+
+            vec4 wp = modelMatrix * vec4(pos, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          uniform vec3 uEnginePos;
+          uniform float uEngineInt;
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          varying float vCrest;
+
+          float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+          }
+          float noise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            vec2 u = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+              u.y
+            );
+          }
+          float fbm4(vec2 p) {
+            float v = 0.0, a = 0.5;
+            mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+            for (int i = 0; i < 4; i++) {
+              v += a * noise(p);
+              p = rot * p * 2.12 + vec2(5.2, 1.3);
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          vec3 skyColorForRefl(vec3 r) {
+            float h = max(clamp(r.y, 0.0, 1.0), 0.0001);
+            vec3 zenith = vec3(0.05, 0.14, 0.32);
+            vec3 midSky = vec3(0.32, 0.44, 0.64);
+            vec3 horizon = vec3(0.98, 0.74, 0.48);
+            vec3 c = mix(horizon, midSky, pow(h, 0.38));
+            c = mix(c, zenith, pow(h, 1.12));
+            float sunA = max(dot(r, uSunDir), 0.0001);
+            c += vec3(1.0, 0.72, 0.42) * pow(sunA, 10.0) * 0.52;
+            return c;
+          }
+
+          void main() {
+            vec3 viewVec = cameraPosition - vWorldPos;
+            float viewDist = length(viewVec);
+            vec3 V = viewVec / max(viewDist, 0.001);
+
+            // 4-octave scrolling FBM capillary micro-wave normal perturbation
+            float microFade = 1.0 - smoothstep(180.0, 1600.0, viewDist);
+            vec2 uv1 = vWorldPos.xz * 0.14 + vec2(uTime * 0.42, uTime * 0.28);
+            vec2 uv2 = vWorldPos.xz * 0.34 - vec2(uTime * 0.58, -uTime * 0.36);
+            float eps = 0.35;
+            float h0 = fbm4(uv1) * 0.65 + fbm4(uv2) * 0.35;
+            float hx = fbm4(uv1 + vec2(eps, 0.0)) * 0.65 + fbm4(uv2 + vec2(eps, 0.0)) * 0.35;
+            float hz = fbm4(uv1 + vec2(0.0, eps)) * 0.65 + fbm4(uv2 + vec2(0.0, eps)) * 0.35;
+
+            vec3 microN = normalize(vec3((h0 - hx) * 1.35 * microFade, 1.0, (h0 - hz) * 1.35 * microFade));
+            vec3 N = normalize(vNormal + vec3(microN.x, 0.0, microN.z) * 0.72);
+
+            // Schlick Fresnel (NaN-safe pow)
+            float NoV = max(dot(N, V), 0.001);
+            float fresnel = 0.02 + 0.98 * pow(max(1.0 - NoV, 0.0001), 5.0);
+
+            // Deep Atlantic navy + turquoise subsurface scattering near crests
+            vec3 deepNavy = vec3(0.018, 0.085, 0.165);
+            vec3 shallowTeal = vec3(0.025, 0.23, 0.29);
+            float sss = pow(max(dot(V, -uSunDir + N * 0.45), 0.0001), 3.0) * vCrest * 0.55;
+            vec3 waterCol = mix(deepNavy, shallowTeal, vCrest * 0.38) + vec3(0.04, 0.38, 0.42) * sss;
+
+            vec3 R = reflect(-V, N);
+            vec3 reflCol = skyColorForRefl(R);
+            vec3 col = mix(waterCol, reflCol, clamp(fresnel * 0.90 + 0.06, 0.0, 0.95));
+
+            // Golden sun-glint specular path
+            vec3 H = normalize(uSunDir + V);
+            float NoH = max(dot(N, H), 0.0001);
+            col += vec3(1.0, 0.84, 0.60) * (pow(NoH, 280.0) * 2.2 + pow(NoH, 42.0) * 0.30);
+
+            // Warm rocket engine glow reflection on ocean
+            float distToEng = length(vWorldPos.xz - uEnginePos.xz);
+            col += vec3(1.0, 0.50, 0.16) * uEngineInt * exp(-distToEng * 0.022) * 0.45;
+
+            // Subtle whitecaps
+            float foamNoise = fbm4(vWorldPos.xz * 0.22 + vec2(uTime * 0.2, -uTime * 0.15));
+            float whitecap = smoothstep(0.66, 0.92, vCrest * foamNoise * 1.45) * microFade * 0.40;
+
+            // Animated white foam ring hugging ASDS-01 barge hull (54m x 34m)
+            float bx = max(abs(vWorldPos.x) - 27.2, 0.0);
+            float bz = max(abs(vWorldPos.z) - 17.2, 0.0);
+            float bargeDist = length(vec2(bx, bz));
+            float wakeRing = sin(bargeDist * 1.4 - uTime * 2.6 + foamNoise * 3.0) * 0.5 + 0.5;
+            float bargeFoam = smoothstep(6.8, 0.15, bargeDist) * (0.35 + 0.65 * wakeRing * foamNoise);
+
+            // Dynamic expanding radial water-spray/foam wash ring under rocket exhaust
+            float washRing = sin(distToEng * 0.55 - uTime * 9.0) * 0.5 + 0.5;
+            float washFoam = uEngineInt * smoothstep(46.0, 4.0, distToEng) * (0.4 + 0.6 * washRing * foamNoise) * 0.78;
+
+            float totalFoam = clamp(whitecap + bargeFoam * 0.80 + washFoam, 0.0, 0.92);
+            col = mix(col, vec3(0.90, 0.94, 0.97), totalFoam);
+
+            // Seamless horizon fog
+            float fogAmt = 1.0 - exp(-pow(viewDist * 0.00046, 2.0));
+            col = mix(col, vec3(0.86, 0.69, 0.54), clamp(fogAmt, 0.0, 1.0));
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+      oceanMesh.position.y = -2.4;
+      scene.add(oceanMesh);
+
+      // ============================================================
+      // 7. ASDS-01 AUTONOMOUS RECOVERY BARGE (54m x 34m)
+      // ============================================================
+      const bargeGroup = new THREE.Group();
+      scene.add(bargeGroup);
+
+      const deckTex = createBargeDeckTexture();
+      const deckMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(54, 34),
+        new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.65, metalness: 0.12 })
+      );
+      deckMesh.rotation.x = -Math.PI / 2;
+      deckMesh.position.y = 0.0;
+      deckMesh.receiveShadow = true;
+      bargeGroup.add(deckMesh);
+
+      // Maritime dark slate freeboard (#465260) + rust-red anti-fouling lower waterline (#964234)
+      const hullMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(54.4, 2.5, 34.4),
+        new THREE.MeshStandardMaterial({ color: 0x465260, roughness: 0.62, metalness: 0.22 })
+      );
+      hullMesh.position.y = -1.28;
+      hullMesh.receiveShadow = true;
+      bargeGroup.add(hullMesh);
+
+      const waterlineMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(54.8, 1.4, 34.8),
+        new THREE.MeshStandardMaterial({ color: 0x964234, roughness: 0.68, metalness: 0.12 })
+      );
+      waterlineMesh.position.y = -2.9;
+      bargeGroup.add(waterlineMesh);
+
+      // Corner Thruster Pods, Light Masts, 4 Corner Floodlights & Pulsing Amber Hazard Beacons
+      const podMat = new THREE.MeshStandardMaterial({ color: 0x5c6673, roughness: 0.55, metalness: 0.28 });
+      const railMat = new THREE.MeshStandardMaterial({ color: 0xf5c83b, roughness: 0.45, metalness: 0.20 });
+      const floodBulbMat = new THREE.MeshBasicMaterial({ color: 0xfff8e6 });
+      const hazardBeacons = [];
+
+      [[-25.5, -15.5], [25.5, -15.5], [-25.5, 15.5], [25.5, 15.5]].forEach(([px, pz]) => {
+        const pod = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 3.4), podMat);
+        pod.position.set(px, 1.1, pz);
+        pod.castShadow = true;
+        bargeGroup.add(pod);
+
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 8), podMat);
+        pole.position.set(px * 0.96, 4.2, pz * 0.96);
+        bargeGroup.add(pole);
+
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 0.55), floodBulbMat);
+        lamp.position.set(px * 0.96, 7.4, pz * 0.96);
+        lamp.lookAt(0, 0, 0);
+        bargeGroup.add(lamp);
+
+        // 4 Warm Corner Deck Floodlights
+        const cornerLight = new THREE.PointLight(0xfff0d4, 1.15, 65, 1.4);
+        cornerLight.position.set(px * 0.88, 8.6, pz * 0.88);
+        bargeGroup.add(cornerLight);
+
+        const beaconMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), beaconMat);
+        beacon.position.set(px * 0.96, 7.9, pz * 0.96);
+        bargeGroup.add(beacon);
+        hazardBeacons.push(beaconMat);
+      });
+
+      // Yellow Safety Perimeter Railings
+      [-16.7, 16.7].forEach((rz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(46, 0.14, 0.14), railMat);
+        rail.position.set(0, 1.1, rz);
+        bargeGroup.add(rail);
+      });
+
+      // Brightly Painted Maritime Containers (Cobalt Blue, Safety Orange, Light Grey), Blast Walls & White Radome
+      const contBlue = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 2.6, 6.8),
+        new THREE.MeshStandardMaterial({ color: 0x2c6496, roughness: 0.5, metalness: 0.18 })
+      );
+      contBlue.position.set(-24.2, 1.3, -4.5);
+      contBlue.castShadow = true;
+      bargeGroup.add(contBlue);
+
+      const contOrange = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 2.6, 4.8),
+        new THREE.MeshStandardMaterial({ color: 0xd96b27, roughness: 0.5, metalness: 0.16 })
+      );
+      contOrange.position.set(-24.2, 1.3, 2.4);
+      contOrange.castShadow = true;
+      bargeGroup.add(contOrange);
+
+      const contGrey = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 2.4, 4.2),
+        new THREE.MeshStandardMaterial({ color: 0xcfd6de, roughness: 0.48, metalness: 0.15 })
+      );
+      contGrey.position.set(-24.2, 1.2, 8.2);
+      contGrey.castShadow = true;
+      bargeGroup.add(contGrey);
+
+      const blastWall = new THREE.Mesh(
+        new THREE.BoxGeometry(0.6, 3.2, 16.5),
+        new THREE.MeshStandardMaterial({ color: 0x5c6673, roughness: 0.55, metalness: 0.28 })
+      );
+      blastWall.position.set(-21.8, 1.6, 1.5);
+      blastWall.castShadow = true;
+      bargeGroup.add(blastWall);
+
+      const radarBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 4.2), podMat);
+      radarBase.position.set(23.6, 1.1, -9.8);
+      radarBase.castShadow = true;
+      bargeGroup.add(radarBase);
+
+      const radarDome = new THREE.Mesh(
+        new THREE.SphereGeometry(1.45, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xe8edf2, roughness: 0.32, metalness: 0.10 })
+      );
+      radarDome.position.set(23.6, 3.3, -9.8);
+      bargeGroup.add(radarDome);
+
+      // Deck Camera Mast
+      const camMast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.4, 8), podMat);
+      camMast.position.set(24.5, 2.7, 15.6);
+      bargeGroup.add(camMast);
+
+      // ============================================================
+      // 8. PHOTOREALISTIC ORBITAL BOOSTER MODEL ("APOGEE-1", 22m tall)
+      // ============================================================
+      const boosterGroup = new THREE.Group();
+      scene.add(boosterGroup);
+
+      const boosterTex = createBoosterTexture();
+      const fuselageMat = new THREE.MeshStandardMaterial({ map: boosterTex, roughness: 0.42, metalness: 0.08 });
+      const legOuterMat = new THREE.MeshStandardMaterial({ color: 0xdde3ea, roughness: 0.42, metalness: 0.10 });
+      const carbonMat = new THREE.MeshStandardMaterial({ color: 0x454e59, roughness: 0.50, metalness: 0.22 });
+      const titaniumMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: 0.38, metalness: 0.35 });
+      const pistonMat = new THREE.MeshStandardMaterial({ color: 0xc8d2de, roughness: 0.25, metalness: 0.35 });
+      const engineBellMat = new THREE.MeshStandardMaterial({ color: 0x4e5662, roughness: 0.40, metalness: 0.35, emissive: 0x000000 });
+
+      // Main Slender Fuselage
+      const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 20.5, 32), fuselageMat);
+      fuselage.position.y = 1.25;
+      fuselage.castShadow = true;
+      fuselage.receiveShadow = true;
+      boosterGroup.add(fuselage);
+
+      // Carbon Composite Interstage Rim at Top
+      const interstageRim = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 0.4, 32), carbonMat);
+      interstageRim.position.y = 11.45;
+      boosterGroup.add(interstageRim);
+
+      // 4 Waffle-Patterned Titanium Grid Fins (deflect dynamically with pitch/roll)
+      const gridFins = [];
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2;
+        const mount = new THREE.Group();
+        mount.position.set(Math.cos(ang) * 1.18, 8.8, Math.sin(ang) * 1.18);
+        mount.rotation.y = -ang;
+
+        const finPivot = new THREE.Group();
+        const outerFrame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.18, 1.42), titaniumMat);
+        outerFrame.position.x = 0.92;
+        outerFrame.castShadow = true;
+        finPivot.add(outerFrame);
+
+        for (let r = -0.45; r <= 0.46; r += 0.3) {
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.24, 0.08), titaniumMat);
+          rib.position.set(0.92, 0, r);
+          finPivot.add(rib);
+        }
+        mount.add(finPivot);
+        boosterGroup.add(mount);
+        gridFins.push({ pivot: finPivot, idx: i });
+      }
+
+      // Cold-Gas Nitrogen RCS Thruster Cones near Top Interstage
+      const rcsCones = [];
+      const rcsMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.74, depthWrite: false });
+      const rcsGeo = new THREE.ConeGeometry(0.36, 3.8, 10, 1, true);
+      [
+        { rot: [0, 0, -Math.PI / 2], pos: [1.35, 9.8, 0] },
+        { rot: [0, 0, Math.PI / 2],  pos: [-1.35, 9.8, 0] },
+        { rot: [Math.PI / 2, 0, 0],  pos: [0, 9.8, 1.35] },
+        { rot: [-Math.PI / 2, 0, 0], pos: [0, 9.8, -1.35] }
+      ].forEach((cfg) => {
+        const cone = new THREE.Mesh(rcsGeo, rcsMat.clone());
+        cone.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+        cone.rotation.set(cfg.rot[0], cfg.rot[1], cfg.rot[2]);
+        cone.visible = false;
+        boosterGroup.add(cone);
+        rcsCones.push(cone);
+      });
+
+      // Octoweb Skirt + 8 Outer Bells + Gimbaled Center Main Engine
+      const engineSkirt = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.24, 1.15, 28), engineBellMat);
+      engineSkirt.position.y = -9.1;
+      boosterGroup.add(engineSkirt);
+
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.30, 0.78, 12), engineBellMat);
+        bell.position.set(Math.cos(a) * 0.82, -9.88, Math.sin(a) * 0.82);
+        boosterGroup.add(bell);
+      }
+
+      const centerEnginePivot = new THREE.Group();
+      centerEnginePivot.position.y = -9.5;
+      const centerBell = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.44, 0.96, 16), engineBellMat);
+      centerBell.position.y = -0.45;
+      centerEnginePivot.add(centerBell);
+
+      // Multi-Layered Additive Exhaust Plume + Mach Shock Diamonds
+      const plumeGroup = new THREE.Group();
+      plumeGroup.position.y = -0.9;
+      const outerFlame = new THREE.Mesh(
+        new THREE.ConeGeometry(1.32, 14.5, 18),
+        new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.74, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      outerFlame.rotation.x = Math.PI;
+      outerFlame.position.y = -7.25;
+
+      const innerCore = new THREE.Mesh(
+        new THREE.ConeGeometry(0.68, 9.2, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfffbeb, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      innerCore.rotation.x = Math.PI;
+      innerCore.position.y = -4.6;
+
+      for (let i = 0; i < 3; i++) {
+        const diamond = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.42 - i * 0.08, 0),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+        );
+        diamond.scale.set(1, 2.2, 1);
+        diamond.position.y = -1.6 - i * 2.2;
+        plumeGroup.add(diamond);
+      }
+      plumeGroup.add(outerFlame, innerCore);
+      centerEnginePivot.add(plumeGroup);
+      boosterGroup.add(centerEnginePivot);
+
+      // 4 Landing Legs: Crisp Off-White Outer Fairings + Dark-Grey Carbon Inner Frames + Silver Hydraulic Struts
+      const legPivots = [];
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const mount = new THREE.Group();
+        mount.rotation.y = ang;
+
+        const pivot = new THREE.Group();
+        pivot.position.set(1.18, -8.8, 0);
+
+        const outerFairing = new THREE.Mesh(new THREE.BoxGeometry(0.24, 6.4, 0.74), legOuterMat);
+        outerFairing.position.set(0.22, 3.1, 0);
+        outerFairing.castShadow = true;
+        pivot.add(outerFairing);
+
+        const innerFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 6.1, 0.54), carbonMat);
+        innerFrame.position.set(0.06, 3.05, 0);
+        pivot.add(innerFrame);
+
+        const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.9, 8), pistonMat);
+        piston.position.set(-0.28, 2.5, 0);
+        piston.rotation.z = 0.14;
+        pivot.add(piston);
+
+        mount.add(pivot);
+        boosterGroup.add(mount);
+        legPivots.push(pivot);
+      }
+
+      // ============================================================
+      // 9. PARTICLE SYSTEM (DECK STEAM, EXPLOSION FIREBALL, DEBRIS)
+      // ============================================================
+      const particles = [];
+      const debris = [];
+      const puffGeo = new THREE.DodecahedronGeometry(0.85, 0);
+      const debrisGeo = new THREE.BoxGeometry(1.3, 0.45, 0.9);
+
+      function spawnParticle(x, y, z, vx, vy, vz, colorHex, size, life, grow, opacity) {
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: opacity || 0.75, depthWrite: false });
+        const mesh = new THREE.Mesh(puffGeo, mat);
+        mesh.position.set(x, y, z);
+        mesh.scale.setScalar(size);
+        scene.add(mesh);
+        particles.push({ mesh, vx, vy, vz, life, maxLife: life, size, grow: grow || 2.5, baseOp: opacity || 0.75 });
+      }
+
+      function spawnExplosion(x, y, z) {
+        for (let i = 0; i < 65; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 6 + Math.random() * 38;
+          const vy = 4 + Math.random() * 30;
+          const col = i % 4 === 0 ? 0xfef9c3 : i % 2 === 0 ? 0xf97316 : 0x334155;
+          spawnParticle(x, y + 1.8, z, Math.cos(ang) * spd, vy, Math.sin(ang) * spd, col, 2.0 + Math.random() * 3.0, 1.0 + Math.random() * 1.5, 6.2, 0.92);
+        }
+        for (let i = 0; i < 22; i++) {
+          const mat = new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xe2e8f0 : 0x475569, roughness: 0.6, metalness: 0.2 });
+          const mesh = new THREE.Mesh(debrisGeo, mat);
+          mesh.position.set(x + (Math.random() - 0.5) * 3, y + 2, z + (Math.random() - 0.5) * 3);
+          mesh.castShadow = true;
+          scene.add(mesh);
+          debris.push({
+            mesh,
+            vx: (Math.random() - 0.5) * 34,
+            vy: 10 + Math.random() * 28,
+            vz: (Math.random() - 0.5) * 34,
+            rx: (Math.random() - 0.5) * 10,
+            rz: (Math.random() - 0.5) * 10
+          });
+        }
+      }
+
+      function clearFX() {
+        for (const p of particles) { scene.remove(p.mesh); p.mesh.material.dispose(); }
+        particles.length = 0;
+        for (const d of debris) { scene.remove(d.mesh); d.mesh.material.dispose(); }
+        debris.length = 0;
+      }
+
+      // ============================================================
+      // 10. SIMULATION STATE, CAMERAS & CONTROLS
+      // ============================================================
+      let gameState = 'FLYING';
+      let autopilotEnabled = false;
+      let simTime = 0;
+      let missionClockBase = 494;
+      let screenShake = 0;
+      let losTimer = 0;
+      let legDeploy = 0;
+      let legsCommanded = false;
+      let burnIgnited = false;
+      let gncPhase = 'MANUAL';
+
+      const CAM_MODES = ['TRACKING', 'BOOSTER', 'DECK', 'ORBIT'];
+      let mainCamMode = 'TRACKING';
+      let pipCamMode = 'DECK';
+      let pipEnabled = true;
+
+      const smoothCamPos = new THREE.Vector3(44, 26, 82);
+      const smoothCamLook = new THREE.Vector3(0, 140, 0);
+      let orbitYaw = 0.65, targetOrbitYaw = 0.65;
+      let orbitPitch = 0.32, targetOrbitPitch = 0.32;
+      let orbitDist = 85, targetOrbitDist = 85;
+      let isDragging = false;
+      let lastMX = 0, lastMY = 0;
+
+      const rocket = {
+        x: 0, y: 260, z: 0,
+        vx: 0, vy: -36, vz: 0,
+        rx: 0, rz: 0,
+        wx: 0, wz: 0,
+        fuel: MAX_FUEL,
+        mass: DRY_MASS + MAX_FUEL,
+        throttle: 0,
+        rcsX: 0, rcsZ: 0,
+        get tiltRad() {
+          const up = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(this.rx, 0, this.rz, 'XYZ'));
+          return Math.acos(Math.max(-1, Math.min(1, up.y)));
+        }
+      };
+
+      const wind = { baseX: 0, baseZ: 0, curX: 0, curZ: 0, phase: 0 };
+      let telemetryHistory = [];
+      let prevHistory = [];
+      let historyTimer = 0;
+
+      const keys = { thrust: false, pitchFwd: false, pitchBack: false, rollLeft: false, rollRight: false };
+
+      function resetSimulation() {
+        if (telemetryHistory.length > 5) {
+          prevHistory = telemetryHistory.slice();
+        }
+        const idx = parseInt(scenarioSelect.value, 10);
+        let s;
+        if (idx === 5) {
+          s = {
+            x: (Math.random() - 0.5) * 110,
+            y: 220 + Math.random() * 90,
+            z: (Math.random() - 0.5) * 70,
+            vx: (Math.random() - 0.5) * 16,
+            vy: -30 - Math.random() * 20,
+            vz: (Math.random() - 0.5) * 12,
+            rxDeg: (Math.random() - 0.5) * 28,
+            rzDeg: (Math.random() - 0.5) * 28,
+            fuel: 6500 + Math.random() * 3000,
+            windX: (Math.random() - 0.5) * 20,
+            windZ: (Math.random() - 0.5) * 14
+          };
+        } else {
+          s = SCENARIOS[idx];
+        }
+
+        rocket.x = s.x; rocket.y = s.y; rocket.z = s.z;
+        rocket.vx = s.vx; rocket.vy = s.vy; rocket.vz = s.vz;
+        rocket.rx = (s.rxDeg * Math.PI) / 180;
+        rocket.rz = (s.rzDeg * Math.PI) / 180;
+        rocket.wx = 0; rocket.wz = 0;
+        rocket.fuel = s.fuel;
+        rocket.mass = DRY_MASS + s.fuel;
+        rocket.throttle = 0;
+        rocket.rcsX = 0; rocket.rcsZ = 0;
+
+        wind.baseX = s.windX + (Math.random() - 0.5) * 2.0;
+        wind.baseZ = s.windZ + (Math.random() - 0.5) * 2.0;
+        wind.curX = wind.baseX;
+        wind.curZ = wind.baseZ;
+        wind.phase = Math.random() * Math.PI * 2;
+
+        gameState = 'FLYING';
+        simTime = 0;
+        screenShake = 0;
+        losTimer = 0;
+        losOverlay.style.display = 'none';
+        rfStaticOverlay.style.opacity = '0';
+        legDeploy = 0;
+        legsCommanded = false;
+        burnIgnited = false;
+        gncPhase = autopilotEnabled ? 'ENTRY ALIGN' : 'MANUAL';
+        boosterGroup.visible = true;
+        clearFX();
+
+        smoothCamLook.set(rocket.x, rocket.y + COM_HEIGHT, rocket.z);
+        telemetryHistory = [{ alt: rocket.y, vy: Math.abs(rocket.vy) }];
+        historyTimer = 0;
+        outcomeOverlay.classList.add('hidden');
+        updateUIControls();
+        drawChart();
+      }
+
+      // ============================================================
+      // 11. RELIABLE 3D HOVER-SLAM + CASCADED PD AUTOPILOT
+      // ============================================================
+      function computeAutopilot() {
+        if (rocket.fuel <= 0) return { throttle: 0, rcsX: 0, rcsZ: 0 };
+
+        const alt = Math.max(0.1, rocket.y);
+        const m = rocket.mass;
+        const maxAccel = MAX_THRUST / m;
+        const cosTilt = Math.max(0.6, Math.cos(rocket.tiltRad));
+        const aNet = Math.max(2.5, maxAccel * cosTilt - GRAVITY);
+        const horizDist = Math.hypot(rocket.x, rocket.z);
+        const vDown = Math.max(0, -rocket.vy);
+
+        // Continuous hover-slam braking acceleration
+        const hEff = Math.max(1.5, alt - 1.0);
+        const aReq = (vDown * vDown) / (2 * hEff) + GRAVITY;
+        const divertMargin = Math.min(92, horizDist * 1.25);
+        const dStop = (vDown * vDown) / (2 * aNet * 0.74);
+
+        if (!burnIgnited && (alt <= dStop + 14 + divertMargin || aReq > maxAccel * 0.65 || alt < 52)) {
+          burnIgnited = true;
+        }
+
+        // Automatic leg deployment below 42m
+        if (alt < 42 && !legsCommanded) {
+          legsCommanded = true;
+          playLegDeployClunk();
+        }
+
+        // Live GNC Phase
+        if (!burnIgnited) gncPhase = 'ENTRY ALIGN';
+        else if (alt > 48) gncPhase = 'HORIZONTAL CAPTURE';
+        else if (alt > 8) gncPhase = 'HOVER SLAM';
+        else gncPhase = 'FINAL TOUCHDOWN';
+
+        // Horizontal 3D PD Guidance -> desired lateral acceleration (compensating wind)
+        const kpPos = 0.28;
+        const maxLatSpd = 15.0;
+        const vxDes = Math.max(-maxLatSpd, Math.min(maxLatSpd, -kpPos * rocket.x));
+        const vzDes = Math.max(-maxLatSpd, Math.min(maxLatSpd, -kpPos * rocket.z));
+
+        const windAx = (WIND_DRAG_COEFF * (wind.curX - rocket.vx)) / m;
+        const windAz = (WIND_DRAG_COEFF * (wind.curZ - rocket.vz)) / m;
+
+        let axCmd = 1.85 * (vxDes - rocket.vx) - windAx;
+        let azCmd = 1.85 * (vzDes - rocket.vz) - windAz;
+        const maxLatAcc = maxAccel * 0.42;
+        const latMag = Math.hypot(axCmd, azCmd);
+        if (latMag > maxLatAcc) {
+          axCmd = (axCmd / latMag) * maxLatAcc;
+          azCmd = (azCmd / latMag) * maxLatAcc;
+        }
+
+        // Vertical Hover-Slam + Smooth Terminal Touchdown Flare
+        let ayCmd = 0;
+        let throttleCmd = 0;
+        if (burnIgnited) {
+          const vyDes = alt < 4.5 ? -1.6 : -Math.sqrt(2 * aNet * 0.68 * Math.max(0, alt - 0.8)) - 1.4;
+          ayCmd = Math.max(0, 2.8 * (vyDes - rocket.vy) + GRAVITY);
+          throttleCmd = Math.hypot(axCmd, ayCmd, azCmd) / maxAccel;
+          if (alt < 38 && rocket.vy < -24) throttleCmd = 1.0;
+        }
+
+        // Desired Tilt Vector (clamped to 22 deg, tightening to 6 deg near ground & 0 deg before contact)
+        let targetRx = 0, targetRz = 0;
+        if (burnIgnited) {
+          targetRz = Math.atan2(-axCmd, Math.max(1.2, ayCmd));
+          targetRx = Math.atan2(azCmd, Math.max(1.2, ayCmd));
+          let maxTiltDeg = 22.0;
+          if (alt < 25) maxTiltDeg = 6.0 + (alt / 25) * 16.0;
+          const maxT = (maxTiltDeg * Math.PI) / 180;
+          targetRx = Math.max(-maxT, Math.min(maxT, targetRx));
+          targetRz = Math.max(-maxT, Math.min(maxT, targetRz));
+
+          if (alt < 10.0) {
+            const f = Math.max(0, (alt - 2.5) / 7.5);
+            targetRx *= f;
+            targetRz *= f;
+          }
+        }
+
+        const kpAtt = 8.0;
+        const kdAtt = 4.8;
+        const rcsX = Math.max(-1, Math.min(1, kpAtt * (targetRx - rocket.rx) - kdAtt * rocket.wx));
+        const rcsZ = Math.max(-1, Math.min(1, kpAtt * (targetRz - rocket.rz) - kdAtt * rocket.wz));
+
+        return { throttle: Math.max(0, Math.min(1, throttleCmd)), rcsX, rcsZ };
+      }
+
+      // ============================================================
+      // 12. FIXED-TIMESTEP 3D PHYSICS STEP
+      // ============================================================
+      function stepPhysics(dt) {
+        if (gameState !== 'FLYING') {
+          updateFX(dt);
+          screenShake = Math.max(0, screenShake - dt * 22);
+          if (losTimer > 0) {
+            losTimer -= dt;
+            if (losTimer <= 0) losOverlay.style.display = 'none';
+          }
+          updateAudio(0, 0, 120);
+          return;
+        }
+
+        simTime += dt;
+
+        // Dynamic 3D ocean wind gusts
+        wind.curX = wind.baseX + Math.sin(simTime * 0.52 + wind.phase) * 2.5;
+        wind.curZ = wind.baseZ + Math.cos(simTime * 0.44 + wind.phase) * 2.1;
+
+        let targetThrottle = 0, cmdRcsX = 0, cmdRcsZ = 0;
+        if (autopilotEnabled) {
+          const ap = computeAutopilot();
+          targetThrottle = ap.throttle;
+          cmdRcsX = ap.rcsX;
+          cmdRcsZ = ap.rcsZ;
+        } else {
+          gncPhase = 'MANUAL';
+          if (keys.thrust) {
+            targetThrottle = 1.0;
+            burnIgnited = true;
+          }
+          if (keys.pitchFwd) cmdRcsX -= 1;
+          if (keys.pitchBack) cmdRcsX += 1;
+          if (keys.rollLeft) cmdRcsZ += 1;
+          if (keys.rollRight) cmdRcsZ -= 1;
+        }
+
+        rocket.throttle += (targetThrottle - rocket.throttle) * Math.min(1, dt * 16);
+        if (rocket.fuel <= 0) { rocket.fuel = 0; rocket.throttle = 0; }
+        rocket.rcsX = cmdRcsX;
+        rocket.rcsZ = cmdRcsZ;
+
+        // Smooth leg deployment
+        if (legsCommanded && legDeploy < 1) {
+          legDeploy = Math.min(1, legDeploy + dt * 0.95);
+        }
+
+        // Variable mass as propellant burns
+        rocket.fuel = Math.max(0, rocket.fuel - rocket.throttle * FUEL_BURN_RATE * dt);
+        rocket.mass = DRY_MASS + rocket.fuel;
+
+        // 3D Thrust + Wind + Aero Drag
+        const upVec = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(rocket.rx, 0, rocket.rz, 'XYZ'));
+        const thrustN = rocket.throttle * MAX_THRUST;
+        const windFx = WIND_DRAG_COEFF * (wind.curX - rocket.vx);
+        const windFz = WIND_DRAG_COEFF * (wind.curZ - rocket.vz);
+        const dragY = -Math.sign(rocket.vy) * rocket.vy * rocket.vy * AERO_DRAG_COEFF;
+
+        const ax = (upVec.x * thrustN + windFx) / rocket.mass;
+        const ay = (upVec.y * thrustN - rocket.mass * GRAVITY + dragY) / rocket.mass;
+        const az = (upVec.z * thrustN + windFz) / rocket.mass;
+
+        // Mass-dependent moment of inertia & RCS/Grid-fin torque
+        const inertia = (rocket.mass * BOOSTER_HEIGHT * BOOSTER_HEIGHT) / 12;
+        const torque = 3100000;
+        const alphaX = (rocket.rcsX * torque) / inertia - rocket.wx * 0.72;
+        const alphaZ = (rocket.rcsZ * torque) / inertia - rocket.wz * 0.72;
+
+        rocket.vx += ax * dt; rocket.vy += ay * dt; rocket.vz += az * dt;
+        rocket.x += rocket.vx * dt; rocket.y += rocket.vy * dt; rocket.z += rocket.vz * dt;
+        rocket.wx += alphaX * dt; rocket.wz += alphaZ * dt;
+        rocket.rx += rocket.wx * dt; rocket.rz += rocket.wz * dt;
+
+        // Deck Impingement Steam/Smoke Clouds below 45m
+        if (rocket.throttle > 0.15 && rocket.y < 45) {
+          const factor = (1 - rocket.y / 45) * rocket.throttle;
+          if (Math.random() < factor * 0.95) {
+            const ang = Math.random() * Math.PI * 2;
+            const rSpd = 12 + Math.random() * 20;
+            spawnParticle(
+              rocket.x + (Math.random() - 0.5) * 4,
+              0.8,
+              rocket.z + (Math.random() - 0.5) * 4,
+              Math.cos(ang) * rSpd,
+              1.6 + Math.random() * 4.0,
+              Math.sin(ang) * rSpd,
+              0xebeef2,
+              1.8 + Math.random() * 2.0,
+              0.85 + Math.random() * 0.75,
+              5.5,
+              0.56
+            );
+          }
+        }
+
+        // Record Flight Profile (Altitude vs Vertical Speed)
+        historyTimer += dt;
+        if (historyTimer >= 0.08) {
+          historyTimer = 0;
+          telemetryHistory.push({ alt: Math.max(0, rocket.y), vy: Math.abs(rocket.vy) });
+          if (telemetryHistory.length > 500) telemetryHistory.shift();
+        }
+
+        updateFX(dt);
+        const camDist = mainCamera.position.distanceTo(new THREE.Vector3(rocket.x, rocket.y + COM_HEIGHT, rocket.z));
+        updateAudio(rocket.throttle, Math.hypot(rocket.rcsX, rocket.rcsZ), camDist);
+
+        // Touchdown Check
+        if (rocket.y <= 0) {
+          rocket.y = 0;
+          evaluateTouchdown();
+        }
+      }
+
+      function updateFX(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            scene.remove(p.mesh);
+            p.mesh.material.dispose();
+            particles.splice(i, 1);
+            continue;
+          }
+          p.mesh.position.x += p.vx * dt;
+          p.mesh.position.y += p.vy * dt;
+          p.mesh.position.z += p.vz * dt;
+          if (p.mesh.position.y < 0.4) {
+            p.mesh.position.y = 0.4;
+            p.vy *= -0.15;
+            p.vx *= 0.88;
+            p.vz *= 0.88;
+          }
+          const t = p.life / p.maxLife;
+          p.mesh.material.opacity = t * p.baseOp;
+          p.mesh.scale.setScalar(p.size + (1 - t) * p.grow);
+        }
+
+        for (const d of debris) {
+          d.vy -= GRAVITY * 1.4 * dt;
+          d.mesh.position.x += d.vx * dt;
+          d.mesh.position.y += d.vy * dt;
+          d.mesh.position.z += d.vz * dt;
+          d.mesh.rotation.x += d.rx * dt;
+          d.mesh.rotation.z += d.rz * dt;
+          if (d.mesh.position.y < -2.0) {
+            d.mesh.position.y = -2.0;
+            d.vy *= -0.2;
+            d.vx *= 0.65;
+            d.vz *= 0.65;
+          }
+        }
+      }
+
+      function evaluateTouchdown() {
+        const vyAbs = Math.abs(rocket.vy);
+        const vh = Math.hypot(rocket.vx, rocket.vz);
+        const tiltDeg = (rocket.tiltRad * 180) / Math.PI;
+        const padDist = Math.hypot(rocket.x, rocket.z);
+        const withinOffset = padDist <= SAFE_MAX_OFFSET;
+        const legsReady = legDeploy > 0.75;
+
+        telemetryHistory.push({ alt: 0, vy: vyAbs });
+        drawChart();
+
+        const isSafe = vyAbs <= SAFE_MAX_VY && vh <= SAFE_MAX_VH && tiltDeg <= SAFE_MAX_TILT_DEG && withinOffset && legsReady;
+
+        resVy.textContent = `${rocket.vy.toFixed(1)}`;
+        resVy.className = `font-bold mt-0.5 ${vyAbs <= SAFE_MAX_VY ? 'text-emerald-400' : 'text-red-400'}`;
+        resVh.textContent = `${vh.toFixed(1)}`;
+        resVh.className = `font-bold mt-0.5 ${vh <= SAFE_MAX_VH ? 'text-emerald-400' : 'text-red-400'}`;
+        resTilt.textContent = `${tiltDeg.toFixed(1)}°`;
+        resTilt.className = `font-bold mt-0.5 ${tiltDeg <= SAFE_MAX_TILT_DEG ? 'text-emerald-400' : 'text-red-400'}`;
+        resDist.textContent = `${padDist.toFixed(1)}m`;
+        resDist.className = `font-bold mt-0.5 ${withinOffset ? 'text-emerald-400' : 'text-red-400'}`;
+
+        if (isSafe) {
+          gameState = 'LANDED';
+          gncPhase = 'TOUCHDOWN';
+          rocket.throttle = 0;
+          rocket.vx = 0; rocket.vy = 0; rocket.vz = 0;
+          rocket.wx = 0; rocket.wz = 0;
+          rocket.rx = 0; rocket.rz = 0;
+          legDeploy = 1;
+          playTouchdownChime();
+
+          const score = Math.round(Math.max(0, 100 - vyAbs * 6 - vh * 5 - tiltDeg * 2.5 - padDist * 1.1));
+          const grade = score >= 88 ? 'GRADE S' : score >= 74 ? 'GRADE A' : 'GRADE B';
+
+          outcomeCard.className = 'broadcast-glass pointer-events-auto rounded-2xl p-6 max-w-md w-full text-center border-2 border-emerald-400/75';
+          outcomeBadge.textContent = `${grade} // SCORE ${score}/100`;
+          outcomeBadge.className = 'inline-block px-3 py-0.5 rounded-full font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase mb-2 bg-emerald-500/20 text-emerald-300 border border-emerald-400/50';
+          outcomeTitle.textContent = 'NOMINAL TOUCHDOWN';
+          outcomeTitle.className = 'text-2xl font-extrabold tracking-[0.12em] uppercase font-mono-tech text-emerald-400';
+          outcomeDesc.textContent = autopilotEnabled
+            ? 'APOGEE-1 booster secured on ASDS-01 via autonomous hover-slam.'
+            : 'Outstanding manual recovery on ASDS-01!';
+          outcomeAutoBtn.classList.add('hidden');
+          outcomeOverlay.classList.remove('hidden');
+        } else {
+          gameState = 'CRASHED';
+          gncPhase = 'LOS';
+          rocket.throttle = 0;
+          boosterGroup.visible = false;
+          screenShake = 28;
+          losTimer = 1.05;
+          losOverlay.style.display = 'flex';
+          spawnExplosion(rocket.x, 0.8, rocket.z);
+          playExplosionSound();
+
+          let failMsg = 'Structural impact limits exceeded.';
+          if (!withinOffset) failMsg = `Missed ASDS-01 landing zone (${padDist.toFixed(1)}m > ${SAFE_MAX_OFFSET}m).`;
+          else if (!legsReady) failMsg = 'Landing legs were not deployed prior to touchdown.';
+          else if (vyAbs > SAFE_MAX_VY) failMsg = `Vertical velocity exceeded limit (${vyAbs.toFixed(1)} > ${SAFE_MAX_VY} m/s).`;
+          else if (tiltDeg > SAFE_MAX_TILT_DEG) failMsg = `Booster tilt exceeded limit (${tiltDeg.toFixed(1)}° > ${SAFE_MAX_TILT_DEG}°).`;
+          else if (vh > SAFE_MAX_VH) failMsg = `Horizontal drift exceeded limit (${vh.toFixed(1)} > ${SAFE_MAX_VH} m/s).`;
+
+          outcomeCard.className = 'broadcast-glass pointer-events-auto rounded-2xl p-6 max-w-md w-full text-center border-2 border-red-500/75';
+          outcomeBadge.textContent = 'RUD // VEHICLE LOST';
+          outcomeBadge.className = 'inline-block px-3 py-0.5 rounded-full font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase mb-2 bg-red-500/20 text-red-300 border border-red-400/50';
+          outcomeTitle.textContent = 'RUD — VEHICLE LOST';
+          outcomeTitle.className = 'text-2xl font-extrabold tracking-[0.12em] uppercase font-mono-tech text-red-400';
+          outcomeDesc.textContent = failMsg;
+          outcomeAutoBtn.classList.remove('hidden');
+          outcomeOverlay.classList.remove('hidden');
+        }
+      }
+
+      // ============================================================
+      // 13. 4 BROADCAST CAMERAS + LIVE SINGLE-RENDERER SCISSOR PiP
+      // ============================================================
+      function positionCameraForMode(cam, mode, dt, isPiP) {
+        const boosterCenter = new THREE.Vector3(rocket.x, rocket.y + COM_HEIGHT, rocket.z);
+        const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(rocket.rx, 0, rocket.rz, 'XYZ'));
+
+        if (mode === 'BOOSTER') {
+          // External interstage bracket camera mounted +2.1m radially outside upper fuselage
+          // looking straight down past a deflecting titanium grid fin (zero hull clipping)
+          cam.fov = 62;
+          cam.updateProjectionMatrix();
+          const localCamPos = new THREE.Vector3(2.1, 10.2, 0.35);
+          const localLookAt = new THREE.Vector3(0.85, -24.0, 0.0);
+          const worldPos = localCamPos.applyQuaternion(quat).add(boosterCenter);
+          const worldLook = localLookAt.applyQuaternion(quat).add(boosterCenter);
+
+          if (gameState === 'FLYING' && rocket.throttle > 0.1) {
+            const vib = rocket.throttle * 0.045;
+            worldPos.x += (Math.random() - 0.5) * vib;
+            worldPos.y += (Math.random() - 0.5) * vib;
+          }
+          cam.position.copy(worldPos);
+          cam.lookAt(worldLook);
+          return;
+        }
+
+        if (mode === 'DECK') {
+          // Mounted on ASDS-01 corner mast looking up at approaching booster
+          cam.fov = 52;
+          cam.updateProjectionMatrix();
+          const deckPos = new THREE.Vector3(24.5, 5.5, 16.0);
+          if (gameState === 'FLYING' && rocket.y < 42 && rocket.throttle > 0.1) {
+            const shake = (1 - rocket.y / 42) * rocket.throttle * 0.22;
+            deckPos.x += (Math.random() - 0.5) * shake;
+            deckPos.y += (Math.random() - 0.5) * shake;
+          }
+          if (screenShake > 0.1) {
+            deckPos.x += (Math.random() - 0.5) * screenShake * 0.18;
+            deckPos.y += (Math.random() - 0.5) * screenShake * 0.18;
+          }
+          cam.position.copy(deckPos);
+          cam.lookAt(rocket.x * 0.78, Math.max(4.5, rocket.y + 8.5), rocket.z * 0.78);
+          return;
+        }
+
+        if (mode === 'ORBIT') {
+          cam.fov = 46;
+          cam.updateProjectionMatrix();
+          orbitYaw += (targetOrbitYaw - orbitYaw) * Math.min(1, dt * 10);
+          orbitPitch += (targetOrbitPitch - orbitPitch) * Math.min(1, dt * 10);
+          orbitDist += (targetOrbitDist - orbitDist) * Math.min(1, dt * 10);
+          const desired = new THREE.Vector3(
+            rocket.x + Math.sin(orbitYaw) * Math.cos(orbitPitch) * orbitDist,
+            Math.max(4.5, rocket.y + COM_HEIGHT + Math.sin(orbitPitch) * orbitDist),
+            rocket.z + Math.cos(orbitYaw) * Math.cos(orbitPitch) * orbitDist
+          );
+          cam.position.copy(desired);
+          cam.lookAt(boosterCenter);
+          return;
+        }
+
+        // TRACKING (Default): Stabilized coastal telephoto camera (~(44, 26, 82))
+        // Smooth dynamic zoom (FOV 38° -> 23°) keeping both booster & ASDS-01 barge framed cleanly
+        const approachFactor = 1.0 - Math.max(0, Math.min(1, rocket.y / 120));
+        const targetFov = 38.0 - approachFactor * 15.0;
+        cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 3.5);
+        cam.updateProjectionMatrix();
+
+        const desiredPos = new THREE.Vector3(
+          44 + rocket.x * 0.16,
+          Math.max(12.0, 26.0 + rocket.y * 0.12),
+          82 + rocket.z * 0.16
+        );
+        const targetLook = new THREE.Vector3(
+          rocket.x * (1.0 - approachFactor * 0.45),
+          Math.max(6.5, (rocket.y + COM_HEIGHT) * (1.0 - approachFactor * 0.35)),
+          rocket.z * (1.0 - approachFactor * 0.45)
+        );
+
+        if (isPiP) {
+          cam.position.copy(desiredPos);
+          cam.lookAt(targetLook);
+        } else {
+          smoothCamPos.lerp(desiredPos, Math.min(1, dt * 3.8));
+          smoothCamLook.lerp(targetLook, Math.min(1, dt * 5.2));
+          cam.position.copy(smoothCamPos);
+
+          if (gameState === 'FLYING' && rocket.throttle > 0.15 && rocket.y < 140) {
+            const s = (1 - rocket.y / 140) * rocket.throttle * 0.16;
+            cam.position.x += (Math.random() - 0.5) * s;
+            cam.position.y += (Math.random() - 0.5) * s;
+          }
+          if (screenShake > 0.1) {
+            cam.position.x += (Math.random() - 0.5) * screenShake * 0.28;
+            cam.position.y += (Math.random() - 0.5) * screenShake * 0.28;
+          }
+          cam.position.y = Math.max(5.0, cam.position.y);
+          cam.lookAt(smoothCamLook);
+        }
+      }
+
+      function updateVisuals(dt, elapsed) {
+        skyMat.uniforms.uTime.value = elapsed;
+        oceanMat.uniforms.uTime.value = elapsed;
+
+        // Pulsing amber corner hazard beacons on ASDS-01
+        const pulse = Math.sin(elapsed * 4.8) > 0 ? 0xf59e0b : 0x5c3404;
+        hazardBeacons.forEach((m) => m.color.setHex(pulse));
+
+        // Booster Transform
+        boosterGroup.position.set(rocket.x, rocket.y + COM_HEIGHT, rocket.z);
+        boosterGroup.rotation.set(rocket.rx, 0, rocket.rz);
+
+        // Dynamic Grid Fin Deflection
+        for (const gf of gridFins) {
+          gf.pivot.rotation.z = (gf.idx % 2 === 0 ? rocket.rcsX : rocket.rcsZ) * 0.48;
+        }
+
+        // Deploying Landing Legs
+        const legAngle = -legDeploy * 2.15;
+        for (const lp of legPivots) lp.rotation.z = legAngle;
+
+        // Gimbaled Center Engine & Exhaust Plume
+        centerEnginePivot.rotation.x = -rocket.rcsX * 0.16;
+        centerEnginePivot.rotation.z = -rocket.rcsZ * 0.16;
+
+        if (gameState === 'FLYING' && rocket.throttle > 0.04) {
+          plumeGroup.visible = true;
+          const fl = 0.88 + Math.random() * 0.26;
+          plumeGroup.scale.set(0.82 + rocket.throttle * 0.35, rocket.throttle * 1.48 * fl, 0.82 + rocket.throttle * 0.35);
+          engineBellMat.emissive.setHex(0xff5500);
+          engineBellMat.emissiveIntensity = rocket.throttle * 1.4;
+          engineLight.intensity = rocket.throttle * 4.5 * fl;
+          engineLight.position.set(rocket.x, Math.max(2, rocket.y + 1), rocket.z);
+          oceanMat.uniforms.uEnginePos.value.set(rocket.x, rocket.y, rocket.z);
+          oceanMat.uniforms.uEngineInt.value = rocket.throttle * Math.max(0, 1 - rocket.y / 110);
+        } else {
+          plumeGroup.visible = false;
+          engineBellMat.emissiveIntensity = 0;
+          engineLight.intensity = 0;
+          oceanMat.uniforms.uEngineInt.value = 0;
+        }
+
+        // Deck Cam RF Static Shimmer during close exhaust impingement
+        if (mainCamMode === 'DECK' && gameState === 'FLYING' && rocket.y < 42 && rocket.throttle > 0.15) {
+          rfStaticOverlay.style.opacity = String(((1 - rocket.y / 42) * rocket.throttle * 0.45 * (0.6 + Math.random() * 0.4)).toFixed(2));
+        } else {
+          rfStaticOverlay.style.opacity = '0';
+        }
+
+        // Cold-Gas RCS Cones
+        rcsCones[0].visible = gameState === 'FLYING' && rocket.rcsZ > 0.15;
+        rcsCones[1].visible = gameState === 'FLYING' && rocket.rcsZ < -0.15;
+        rcsCones[2].visible = gameState === 'FLYING' && rocket.rcsX < -0.15;
+        rcsCones[3].visible = gameState === 'FLYING' && rocket.rcsX > 0.15;
+
+        positionCameraForMode(mainCamera, mainCamMode, dt, false);
+      }
+
+      function renderBroadcast() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+
+        // 1. Main Fullscreen Viewport
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, w, h);
+        renderer.render(scene, mainCamera);
+
+        // 2. Live Single-Renderer Picture-in-Picture (PiP) via setViewport / setScissor
+        if (pipEnabled) {
+          const rect = pipFrame.getBoundingClientRect();
+          if (rect.width > 4 && rect.height > 4) {
+            pipLabel.textContent = `${pipCamMode} CAM // LIVE`;
+            pipCamera.aspect = rect.width / rect.height;
+            positionCameraForMode(pipCamera, pipCamMode, FIXED_DT, true);
+
+            const x = rect.left;
+            const y = h - rect.bottom; // Convert top-left DOM to bottom-left WebGL origin
+            renderer.setScissorTest(true);
+            renderer.setScissor(x, y, rect.width, rect.height);
+            renderer.setViewport(x, y, rect.width, rect.height);
+            renderer.render(scene, pipCamera);
+            renderer.setScissorTest(false);
+          }
+        }
+      }
+
+      // ============================================================
+      // 14. BROADCAST HUD, MILESTONES & ALTITUDE vs V-SPD CHART
+      // ============================================================
+      function updateHUD() {
+        const totalSec = Math.floor(missionClockBase + simTime);
+        const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const secs = String(totalSec % 60).padStart(2, '0');
+        elClock.textContent = `T+ ${mins}:${secs}`;
+        elPhasePill.textContent = gncPhase;
+        elThrottleReadout.textContent = `${Math.round(rocket.throttle * 100)}%`;
+        elMassReadout.textContent = `${(rocket.mass / 1000).toFixed(1)} t`;
+
+        const speed = Math.hypot(rocket.vx, rocket.vy, rocket.vz);
+        const alt = Math.max(0, rocket.y);
+        const circ = 207.35;
+
+        elGaugeSpeedVal.textContent = Math.round(speed);
+        elGaugeSpeedKmh.textContent = `${Math.round(speed * 3.6)} KM/H`;
+        elGaugeSpeedArc.style.strokeDashoffset = circ * (1 - Math.min(1, speed / 65));
+
+        elGaugeAltVal.textContent = Math.round(alt);
+        elGaugeAltArc.style.strokeDashoffset = circ * (1 - Math.min(1, alt / 320));
+
+        const tiltDeg = (rocket.tiltRad * 180) / Math.PI;
+        elAttDeg.textContent = `${tiltDeg.toFixed(1)}°`;
+        elAttGroup.setAttribute('transform', `translate(20, 26) rotate(${(-rocket.rz * 180 / Math.PI).toFixed(1)})`);
+        elAttFlame.setAttribute('opacity', gameState === 'FLYING' && rocket.throttle > 0.05 ? '1' : '0');
+
+        // Mission Milestone Progress Bar
+        const setMs = (el, state) => {
+          el.className = 'milestone-step px-1.5 py-0.5 rounded border ' + (
+            state === 'done' ? 'milestone-done' : state === 'active' ? 'milestone-active' : 'border-white/15 text-slate-400'
+          );
+        };
+        setMs(elMsEntry, 'done');
+        setMs(elMsSteer, burnIgnited ? 'done' : 'active');
+        setMs(elMsBurn, gameState === 'LANDED' ? 'done' : burnIgnited ? 'active' : 'idle');
+        setMs(elMsLegs, legDeploy > 0.75 ? 'done' : legsCommanded ? 'active' : 'idle');
+        setMs(elMsTouch, gameState === 'LANDED' ? 'done' : 'idle');
+
+        const vyAbs = Math.abs(rocket.vy);
+        const vh = Math.hypot(rocket.vx, rocket.vz);
+        const padDist = Math.hypot(rocket.x, rocket.z);
+        const legsReady = legDeploy > 0.75;
+
+        const stylePill = (el, ok, txt) => {
+          el.textContent = txt;
+          el.className = `px-1.5 py-0.5 rounded border ${ok ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-amber-500/15 border-amber-500/45 text-amber-300'}`;
+        };
+        stylePill(elPillVy, vyAbs <= SAFE_MAX_VY, `V-SPD ${vyAbs.toFixed(1)} / ${SAFE_MAX_VY.toFixed(1)}`);
+        stylePill(elPillVh, vh <= SAFE_MAX_VH, `H-SPD ${vh.toFixed(1)} / ${SAFE_MAX_VH.toFixed(1)}`);
+        stylePill(elPillTilt, tiltDeg <= SAFE_MAX_TILT_DEG, `TILT ${tiltDeg.toFixed(1)}° / ${SAFE_MAX_TILT_DEG.toFixed(1)}°`);
+        stylePill(elPillOffset, padDist <= SAFE_MAX_OFFSET, `OFF ${padDist.toFixed(1)} / ${SAFE_MAX_OFFSET.toFixed(0)}M`);
+        stylePill(elPillLegs, legsReady, legsReady ? 'LEGS LOCKED' : 'LEGS STOWED');
+
+        const fPct = Math.round((rocket.fuel / MAX_FUEL) * 100);
+        elFuelBar.style.width = `${fPct}%`;
+        elFuelPct.textContent = `${fPct}%`;
+        elWindReadout.textContent = `${Math.hypot(wind.curX, wind.curZ).toFixed(1)} m/s`;
+      }
+
+      function drawChart() {
+        const cw = chartCanvas.width, ch = chartCanvas.height;
+        chartCtx.clearRect(0, 0, cw, ch);
+
+        chartCtx.strokeStyle = 'rgba(255,255,255,0.08)';
+        chartCtx.lineWidth = 1;
+        for (let i = 1; i < 4; i++) {
+          const y = (ch / 4) * i;
+          chartCtx.beginPath(); chartCtx.moveTo(0, y); chartCtx.lineTo(cw, y); chartCtx.stroke();
+        }
+
+        const mapX = (vy) => (Math.min(65, vy) / 65) * cw;
+        const mapY = (alt) => ch - (Math.min(340, alt) / 340) * ch;
+
+        // Safe touchdown zone indicator at bottom-left
+        chartCtx.fillStyle = 'rgba(16, 185, 129, 0.24)';
+        chartCtx.fillRect(0, ch - 14, mapX(SAFE_MAX_VY), 14);
+
+        // Previous attempt comparison curve
+        if (prevHistory.length > 1) {
+          chartCtx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+          chartCtx.lineWidth = 1.5;
+          chartCtx.setLineDash([3, 3]);
+          chartCtx.beginPath();
+          prevHistory.forEach((pt, i) => {
+            const x = mapX(pt.vy), y = mapY(pt.alt);
+            if (i === 0) chartCtx.moveTo(x, y); else chartCtx.lineTo(x, y);
+          });
+          chartCtx.stroke();
+          chartCtx.setLineDash([]);
+        }
+
+        // Current live trace
+        if (telemetryHistory.length > 1) {
+          chartCtx.strokeStyle = '#38bdf8';
+          chartCtx.lineWidth = 2.2;
+          chartCtx.beginPath();
+          telemetryHistory.forEach((pt, i) => {
+            const x = mapX(pt.vy), y = mapY(pt.alt);
+            if (i === 0) chartCtx.moveTo(x, y); else chartCtx.lineTo(x, y);
+          });
+          chartCtx.stroke();
+        }
+      }
+
+      function updateUIControls() {
+        autopilotBtn.textContent = autopilotEnabled ? 'AUTOPILOT: ON' : 'AUTOPILOT [P]';
+        autopilotBtn.classList.toggle('btn-cast-active', autopilotEnabled);
+        legsBtn.classList.toggle('btn-cast-active', legsCommanded);
+        camPills.forEach((p) => {
+          p.classList.toggle('btn-cast-active', p.dataset.cam === mainCamMode);
+        });
+      }
+
+      function setCameraMode(mode) {
+        mainCamMode = mode;
+        pipCamMode = mode === 'TRACKING' ? 'DECK' : 'TRACKING';
+        updateUIControls();
+      }
+
+      // ============================================================
+      // 15. INPUT & UI EVENT LISTENERS
+      // ============================================================
+      window.addEventListener('keydown', (e) => {
+        initAudio();
+        const k = e.key.toLowerCase();
+        if (k === ' ' || k === 'shift') { e.preventDefault(); keys.thrust = true; }
+        if (k === 'w' || k === 'arrowup') keys.pitchFwd = true;
+        if (k === 's' || k === 'arrowdown') keys.pitchBack = true;
+        if (k === 'a' || k === 'arrowleft') keys.rollLeft = true;
+        if (k === 'd' || k === 'arrowright') keys.rollRight = true;
+        if (k === 'r') resetSimulation();
+        if (k === 'p') { autopilotEnabled = !autopilotEnabled; updateUIControls(); }
+        if (k === 'c') setCameraMode(CAM_MODES[(CAM_MODES.indexOf(mainCamMode) + 1) % CAM_MODES.length]);
+        if (k === '1') setCameraMode('TRACKING');
+        if (k === '2') setCameraMode('BOOSTER');
+        if (k === '3') setCameraMode('DECK');
+        if (k === '4') setCameraMode('ORBIT');
+        if (k === 'l' && !legsCommanded) { legsCommanded = true; playLegDeployClunk(); updateUIControls(); }
+        if (k === 't') chartBtn.click();
+        if (k === 'm') soundBtn.click();
+        if (k === '?') infoModal.classList.toggle('hidden');
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ' || k === 'shift') keys.thrust = false;
+        if (k === 'w' || k === 'arrowup') keys.pitchFwd = false;
+        if (k === 's' || k === 'arrowdown') keys.pitchBack = false;
+        if (k === 'a' || k === 'arrowleft') keys.rollLeft = false;
+        if (k === 'd' || k === 'arrowright') keys.rollRight = false;
+      });
+
+      // Orbit Camera Drag + Wheel Zoom (25m to 360m, clamped above ocean)
+      renderer.domElement.addEventListener('mousedown', (e) => { isDragging = true; lastMX = e.clientX; lastMY = e.clientY; });
+      window.addEventListener('mousemove', (e) => {
+        if (!isDragging || mainCamMode !== 'ORBIT') return;
+        targetOrbitYaw -= (e.clientX - lastMX) * 0.006;
+        targetOrbitPitch = Math.max(0.05, Math.min(1.25, targetOrbitPitch + (e.clientY - lastMY) * 0.006));
+        lastMX = e.clientX; lastMY = e.clientY;
+      });
+      window.addEventListener('mouseup', () => { isDragging = false; });
+      renderer.domElement.addEventListener('wheel', (e) => {
+        if (mainCamMode !== 'ORBIT') return;
+        targetOrbitDist = Math.max(25, Math.min(360, targetOrbitDist + e.deltaY * 0.1));
+      }, { passive: true });
+
+      // Mobile touch controls
+      const bindTouch = (id, prop) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.addEventListener('touchstart', (e) => { e.preventDefault(); initAudio(); keys[prop] = true; });
+        b.addEventListener('touchend', (e) => { e.preventDefault(); keys[prop] = false; });
+      };
+      bindTouch('touchThrust', 'thrust');
+      bindTouch('touchPitchFwd', 'pitchFwd');
+      bindTouch('touchPitchBack', 'pitchBack');
+      bindTouch('touchRollLeft', 'rollLeft');
+      bindTouch('touchRollRight', 'rollRight');
+
+      // Camera Pills & PiP Swap
+      camPills.forEach((p) => p.addEventListener('click', () => setCameraMode(p.dataset.cam)));
+      pipFrame.addEventListener('click', (e) => {
+        if (e.target === pipHideBtn) return;
+        const oldMain = mainCamMode;
+        mainCamMode = pipCamMode;
+        pipCamMode = oldMain;
+        updateUIControls();
+      });
+      pipHideBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pipEnabled = false;
+        pipFrame.style.display = 'none';
+        pipShowBtn.classList.remove('hidden');
+      });
+      pipShowBtn.addEventListener('click', () => {
+        pipEnabled = true;
+        pipFrame.style.display = 'block';
+        pipShowBtn.classList.add('hidden');
+      });
+
+      autopilotBtn.addEventListener('click', () => { initAudio(); autopilotEnabled = !autopilotEnabled; updateUIControls(); });
+      legsBtn.addEventListener('click', () => { initAudio(); if (!legsCommanded) { legsCommanded = true; playLegDeployClunk(); updateUIControls(); } });
+      scenarioSelect.addEventListener('change', () => { initAudio(); resetSimulation(); });
+      resetBtn.addEventListener('click', () => { initAudio(); resetSimulation(); });
+      outcomeRetryBtn.addEventListener('click', () => { initAudio(); resetSimulation(); });
+      outcomeAutoBtn.addEventListener('click', () => { initAudio(); autopilotEnabled = true; updateUIControls(); resetSimulation(); });
+      chartBtn.addEventListener('click', () => {
+        const hidden = chartPanel.classList.toggle('hidden');
+        chartBtn.classList.toggle('btn-cast-active', !hidden);
+        if (!hidden) drawChart();
+      });
+      closeChartBtn.addEventListener('click', () => { chartPanel.classList.add('hidden'); chartBtn.classList.remove('btn-cast-active'); });
+      infoBtn.addEventListener('click', () => infoModal.classList.remove('hidden'));
+      closeInfoBtn.addEventListener('click', () => infoModal.classList.add('hidden'));
+      infoOkBtn.addEventListener('click', () => infoModal.classList.add('hidden'));
+      hideHintBtn.addEventListener('click', () => keyHintBox.classList.add('!hidden'));
+      soundBtn.addEventListener('click', () => {
+        initAudio();
+        soundEnabled = !soundEnabled;
+        soundBtn.textContent = soundEnabled ? 'SFX [M]' : 'MUTE [M]';
+        soundBtn.classList.toggle('btn-cast-amber', !soundEnabled);
+      });
+
+      window.addEventListener('resize', () => {
+        mainCamera.aspect = window.innerWidth / window.innerHeight;
+        mainCamera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // ============================================================
+      // 16. MAIN DETERMINISTIC LOOP
+      // ============================================================
+      let lastTime = 0, accumulator = 0, hudTimer = 0, elapsed = 0;
+
+      function animate(ts) {
+        if (!lastTime) lastTime = ts;
+        const dt = Math.min((ts - lastTime) / 1000, 0.1);
+        lastTime = ts;
+        elapsed += dt;
+
+        accumulator += dt;
+        while (accumulator >= FIXED_DT) {
+          stepPhysics(FIXED_DT);
+          accumulator -= FIXED_DT;
+        }
+
+        updateVisuals(dt, elapsed);
+        renderBroadcast();
+
+        hudTimer += dt;
+        if (hudTimer >= 0.05) {
+          hudTimer = 0;
+          updateHUD();
+          if (!chartPanel.classList.contains('hidden')) drawChart();
+        }
+        requestAnimationFrame(animate);
+      }
+
+      window.onload = function () {
+        resetSimulation();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
