@@ -1,7 +1,7 @@
 paste at line 983?
 
 
-      // ============================================================
+  // ============================================================
       // 7. 3D AUTOPILOT CONTROLLER (PD + Hover-Slam)
       // ============================================================
       // Persistent PID state (reset these when resetting/spawning the rocket)
@@ -37,9 +37,9 @@ function computeAutopilot3D(dt = 1 / 60) {
     // 1. Horizontal Guidance PID -> target pad center (0, 0)
     // =========================================================
     const kpPos = 0.5;
-    const kiPos = 0.08; // Eliminates steady-state offset from constant wind/tilt bias
+    const kiPos = 0.05; // Eliminates steady-state offset from constant wind/tilt bias
     const maxApSpd = 11.5;
-    const maxPosInt = 4.0; // Caps integral windup contribution (m/s)
+    const maxPosInt = 5.0; // Caps integral windup contribution (m/s)
 
     // Only integrate position error when close enough to not saturate maxApSpd
     if (Math.abs(rocket.x) < 25) {
@@ -64,7 +64,7 @@ function computeAutopilot3D(dt = 1 / 60) {
     let axCmd = 1.65 * (vxDes - rocket.vx) - windAx;
     let azCmd = 1.65 * (vzDes - rocket.vz) - windAz;
 
-    const maxLat = maxAccel * 0.52;
+    const maxLat = maxAccel * 0.5;
     const latMag = Math.hypot(axCmd, azCmd);
     if (latMag > maxLat) {
         axCmd = (axCmd / latMag) * maxLat;
@@ -74,15 +74,15 @@ function computeAutopilot3D(dt = 1 / 60) {
     // =========================================================
     // 2. Vertical Hover-Slam PID
     // =========================================================
-    const cushionAlt = Math.max(0, alt - 0.6);
+    const cushionAlt = Math.max(0, alt - 3);
     const vyDes = alt < 2.5 
         ? -1.1 
         : -Math.sqrt(2 * netUpAccel * 0.72 * cushionAlt) - 0.85;
 
     const errVy = vyDes - rocket.vy;
     const kpVy = 5;
-    const kiVy = 0.45; // Compensates for fuel mass loss & thrust angle cosine loss
-    const maxVyInt = 3.5; // Caps integral acceleration contribution (m/s^2)
+    const kiVy = .5; // Compensates for fuel mass loss & thrust angle cosine loss
+    const maxVyInt = 5; // Caps integral acceleration contribution (m/s^2)
 
     // Only integrate vertical velocity error when below 45m (active landing burn)
     if (alt < 45 && Math.abs(errVy) < 6.0) {
@@ -119,10 +119,10 @@ function computeAutopilot3D(dt = 1 / 60) {
     // =========================================================
     // 4. Attitude PID Control (Pitch rx & Roll rz)
     // =========================================================
-    const kpAtt = 7.0;
-    const kiAtt = 1.2; // Trims out aerodynamic torque / CoM offset
-    const kdAtt = 4.4;
-    const maxAttInt = 0.35; // Caps integral RCS torque authority
+    const kpAtt = 3;
+    const kiAtt = 1; // Trims out aerodynamic torque / CoM offset
+    const kdAtt = 2;
+    const maxAttInt = 0.45; // Caps integral RCS torque authority
 
     const errRx = targetRx - rocket.rx;
     const errRz = targetRz - rocket.rz;
