@@ -1649,11 +1649,28 @@
         drawChart();
       }
 
-      // ============================================================
+        // ============================================================
       // 11. RELIABLE 3D HOVER-SLAM + CASCADED PD AUTOPILOT
       // ============================================================
       // Autopilot: returns the throttle (0 to 1) and tilt commands (-1 to 1) for this step
-      function computeAutopilot() {
+      
+      const autopilotPID = {
+        intX: 0,
+        intZ: 0,
+        intVy: 0,
+       intRx: 0,
+       intRz: 0
+      };
+
+      function resetAutopilot() {
+        autopilotPID.intX = 0;
+         autopilotPID.intZ = 0;
+        autopilotPID.intVy = 0;
+        autopilotPID.intRx = 0;
+        autopilotPID.intRz = 0;
+      }
+      
+      function computeAutopilot(dt) {
         if (rocket.fuel <= 0) return { throttle: 0, rcsX: 0, rcsZ: 0 };
 
         const alt = Math.max(0.1, rocket.y);
@@ -1668,11 +1685,11 @@
         // Braking needed to stop in the remaining height: v^2 / (2h), plus gravity
         const hEff = Math.max(1.5, alt - 1.0);
         const aReq = (vDown * vDown) / (2 * hEff) + GRAVITY;
-        const divertMargin = Math.min(92, horizDist * 1.25);
+        const divertMargin = Math.min(90, horizDist * 1.25);
         const dStop = (vDown * vDown) / (2 * aNet * 0.74);
 
         // Start the burn when the stopping distance (plus room to steer sideways) is reached
-        if (!burnIgnited && (alt <= dStop + 14 + divertMargin || aReq > maxAccel * 0.65 || alt < 52)) {
+        if (!burnIgnited && (alt <= dStop + 14 + divertMargin || aReq > maxAccel * 0.5 || alt < 52)) {
           burnIgnited = true;
         }
 
@@ -1688,36 +1705,76 @@
         else if (alt > 8) gncPhase = 'HOVER SLAM';
         else gncPhase = 'FINAL TOUCHDOWN';
 
-        // PD control: aim for a speed toward the pad, then correct the speed error.
+        // PID control: aim for a speed toward the pad, then correct the speed error.
         // The rocket can only push sideways by tilting while the engine is firing.
         // Horizontal 3D PD Guidance -> desired lateral acceleration (compensating wind)
-        const kpPos = 0.28;
-        const maxLatSpd = 15.0;
-        const vxDes = Math.max(-maxLatSpd, Math.min(maxLatSpd, -kpPos * rocket.x));
-        const vzDes = Math.max(-maxLatSpd, Math.min(maxLatSpd, -kpPos * rocket.z));
+        const kpPos = .5;
+        const kiPos = 0.0;
+        const maxLatSpd = Math.min(Math.max(15*(alt-2.5*1.67),0),15);
+        const maxPosIntSpd = 1;
 
         const windAx = (WIND_DRAG_COEFF * (wind.curX - rocket.vx)) / m;
         const windAz = (WIND_DRAG_COEFF * (wind.curZ - rocket.vz)) / m;
+     // Only integrate position error once the main engine is lit and within 30m of pad
+    if (burnIgnited && Math.abs(rocket.x) < 30) {
+     autopilotPID.intX = Math.max(
+       -maxPosIntSpd / kiPos,
+       Math.min(maxPosIntSpd / kiPos, autopilotPID.intX - rocket.x * dt)
+      );
+    } else {
+      autopilotPID.intX *= 0.95;
+    }
 
-        let axCmd = 1.85 * (vxDes - rocket.vx) - windAx;
-        let azCmd = 1.85 * (vzDes - rocket.vz) - windAz;
+   if (burnIgnited && Math.abs(rocket.z) < 30) {
+     autopilotPID.intZ = Math.max(
+       -maxPosIntSpd / kiPos,
+      Math.min(maxPosIntSpd / kiPos, autopilotPID.intZ - rocket.z * dt)
+      );
+   } else {
+     autopilotPID.intZ *= 0.95;
+   }
+        const vlatMult = Math.min(1,Math.max(1.67*(dStop + 14 + divertMargin)/alt,0));
+        const vxDes = vlatMult*Math.max(-maxLatSpd, Math.min(maxLatSpd, -kpPos * rocket.x + kiPos * autopilotPID.intX));
+        const vzDes = vlatMult*Math.max(-maxLatSpd, Math.min(maxLatSpd, -kpPos * rocket.z + kiPos * autopilotPID.intZ));
+
+        let axCmd = 1.67*(vxDes - rocket.vx) - windAx;
+        let azCmd = 1.67*(vzDes - rocket.vz) - windAz;
         const maxLatAcc = maxAccel * 0.42;
         const latMag = Math.hypot(axCmd, azCmd);
         if (latMag > maxLatAcc) {
-          axCmd = (axCmd / latMag) * maxLatAcc;
-          azCmd = (azCmd / latMag) * maxLatAcc;
+          axCmd = 3*(axCmd / latMag) * maxLatAcc;
+          azCmd = 3*(azCmd / latMag) * maxLatAcc;
         }
 
         // Vertical Hover-Slam + Smooth Terminal Touchdown Flare
+        const kpVy = 15;
+        const kiVy = 50;
+        const maxVyIntAcc = 5; 
+
         let ayCmd = 0;
         let throttleCmd = 0;
+    
         if (burnIgnited) {
-          // Target descent speed shrinks with height, ending at a gentle 1.6 m/s
-          const vyDes = alt < 4.5 ? -1.6 : -Math.sqrt(2 * aNet * 0.68 * Math.max(0, alt - 0.8)) - 1.4;
-          ayCmd = Math.max(0, 2.8 * (vyDes - rocket.vy) + GRAVITY);
+          // Target descent speed shrinks with height, ending at a gentle 2 m/s
+          const vyDes = alt < 2 ? -2 : -Math.sqrt(2 * aNet * Math.max(0,alt-1)/1.67);
+          const errVy = vyDes - rocket.vy;
+          
+          if (alt < 38 && rocket.vy < -14) throttleCmd = 1.0;
+
+          if (Math.abs(errVy) < 6.5) {
+           autopilotPID.intVy = Math.max(
+          -maxVyIntAcc / kiVy,
+          Math.min(maxVyIntAcc / kiVy, autopilotPID.intVy + errVy * dt)
+           );
+           } else {
+             autopilotPID.intVy *= 0.9;
+          }
+
+          ayCmd = Math.max(0, kpVy * errVy + kiVy * autopilotPID.intVy + GRAVITY);
           throttleCmd = Math.hypot(axCmd, ayCmd, azCmd) / maxAccel;
-          if (alt < 38 && rocket.vy < -24) throttleCmd = 1.0;
+          
         }
+
 
         // Desired Tilt Vector (clamped to 22 deg, tightening to 6 deg near ground & 0 deg before contact)
         // Turn the wanted acceleration into a lean angle
@@ -1746,7 +1803,6 @@
 
         return { throttle: Math.max(0, Math.min(1, throttleCmd)), rcsX, rcsZ };
       }
-
       // ============================================================
       // 12. FIXED-TIMESTEP 3D PHYSICS STEP
       // ============================================================
