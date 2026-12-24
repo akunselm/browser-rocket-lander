@@ -4,12 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>APOGEE-1 // ASDS-01 LIVE RECOVERY</title>
+  <!-- Libraries from CDNs (needs internet): Tailwind for layout classes, Three.js r128 for 3D -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
+    /* Shared colors for the page background and the see-through HUD panels */
     :root {
       --bg-dark: #060a12;
       --glass-bg: rgba(8, 13, 22, 0.78);
@@ -37,6 +39,7 @@
       font-family: 'JetBrains Mono', monospace;
     }
 
+    /* Frosted-glass style used by every HUD panel */
     .broadcast-glass {
       background: var(--glass-bg);
       backdrop-filter: blur(12px);
@@ -45,6 +48,7 @@
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.52);
     }
 
+    /* Buttons: normal, hover, pressed, selected (blue) and warning (amber) */
     .btn-cast {
       background: rgba(15, 23, 42, 0.78);
       border: 1px solid rgba(255, 255, 255, 0.16);
@@ -103,6 +107,7 @@
       }
     }
 
+    /* Scan-line effect on the deck camera when exhaust gets close (opacity set from JS) */
     #rfStaticOverlay {
       position: fixed;
       inset: 0;
@@ -118,6 +123,7 @@
       transition: opacity 0.08s linear;
     }
 
+    /* "Signal lost" screen shown briefly after a crash */
     #losOverlay {
       position: fixed;
       inset: 0;
@@ -153,6 +159,7 @@
       border-color: #38bdf8;
     }
 
+    /* Progress-strip states: finished (green) and current (blue) */
     .milestone-step {
       transition: all 0.2s ease;
     }
@@ -488,23 +495,28 @@
       // ============================================================
       // 1. PHYSICS & MISSION CONSTANTS
       // ============================================================
+      // Physics advances in equal 1/60 s steps, so behaviour doesn't depend on frame rate
       const FIXED_DT = 1 / 60;           // Deterministic 60Hz physics step
       const GRAVITY = 9.81;              // Earth gravity (m/s^2)
       const DRY_MASS = 18000;            // kg
       const MAX_FUEL = 9500;             // kg
+      // TWR = thrust-to-weight ratio. Above 1 means the engine can push the rocket upward
       const MAX_THRUST = 680000;         // N (TWR ~2.52 wet, ~3.85 dry)
       const FUEL_BURN_RATE = 460;        // kg/s at 100% throttle
       const BOOSTER_HEIGHT = 22.0;       // meters
+      // rocket.y is the height of the booster's base; the center of mass sits this far above it
       const COM_HEIGHT = 10.5;           // meters above bottom landing plane
       const WIND_DRAG_COEFF = 260.0;     // N per m/s
       const AERO_DRAG_COEFF = 1.6;       // Quadratic air drag
 
+      // All of these (plus deployed legs) must pass at touchdown or the booster explodes
       // Safe Touchdown Envelope (shown on HUD)
       const SAFE_MAX_VY = 4.5;           // m/s
       const SAFE_MAX_VH = 3.0;           // m/s
       const SAFE_MAX_TILT_DEG = 7.0;     // degrees
       const SAFE_MAX_OFFSET = 14.0;      // meters from ASDS-01 center
 
+      // x/z = horizontal position, y = height, v = velocity, r = tilt, fuel in kg, wind in m/s
       // 5 Distinct Preset Scenarios + Random
       const SCENARIOS = [
         { name: '01 NOMINAL ENTRY',       x: -24, y: 260, z: 14,  vx: 4.5,  vy: -36, vz: -2.5, rxDeg: -8,  rzDeg: -11, fuel: 9500, windX: 2.5,  windZ: -1.5 },
@@ -516,6 +528,7 @@
 
       // ============================================================
       // 2. DOM REFERENCES
+      // Grab each page element once so the game loop doesn't search for them every frame
       // ============================================================
       const viewport = document.getElementById('viewport');
       const pipFrame = document.getElementById('pip-frame');
@@ -597,6 +610,8 @@
       let rcsGain = null;
       let oceanGain = null;
 
+      // Browsers only allow sound after user input, so this runs on the first key or button press.
+      // All continuous sounds are one looping noise buffer pushed through different filters.
       function initAudio() {
         if (audioCtx) return;
         try {
@@ -668,6 +683,7 @@
         }
       }
 
+      // Called every physics step: sets volumes from throttle, thruster use and camera distance
       function updateAudio(throttle, rcsMag, camDist) {
         if (!audioCtx || !soundEnabled) {
           if (engineGain) engineGain.gain.setTargetAtTime(0, audioCtx ? audioCtx.currentTime : 0, 0.05);
@@ -687,6 +703,7 @@
         oceanGain.gain.setTargetAtTime(0.018, now, 0.2);
       }
 
+      // One-off sound effects, synthesized with oscillators (no audio files)
       function playLegDeployClunk() {
         if (!audioCtx || !soundEnabled) return;
         const now = audioCtx.currentTime;
@@ -739,6 +756,7 @@
       // ============================================================
       // 4. PROCEDURAL HIGH-RES sRGB CANVAS TEXTURES
       // ============================================================
+      // Paint the rocket's skin onto a canvas, which is then wrapped around the cylinder
       function createBoosterTexture() {
         const c = document.createElement('canvas');
         c.width = 1024;
@@ -810,6 +828,7 @@
         return tex;
       }
 
+      // Paint the barge deck: steel plates, hazard border, target rings and lettering
       function createBargeDeckTexture() {
         const c = document.createElement('canvas');
         c.width = 1024;
@@ -884,6 +903,7 @@
       // ============================================================
       // 5. SINGLE WebGLRenderer, STRICT r128 APIs & GOLDEN-HOUR LIGHTING RIG
       // ============================================================
+      // The scene holds everything; one camera for the main view, one for picture-in-picture
       const scene = new THREE.Scene();
       scene.environment = null; // Explicitly null: NO PMREMGenerator, NO envMap
 
@@ -901,6 +921,7 @@
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       viewport.appendChild(renderer.domElement);
 
+      // Ambient and hemisphere lights fill shadows; the "sun" is the main light and casts shadows
       // Calibrated Golden-Hour Lighting Rig (Front-Three-Quarter Key Sun)
       const ambientLight = new THREE.AmbientLight(0xdce8f8, 0.78);
       scene.add(ambientLight);
@@ -939,6 +960,7 @@
       // ============================================================
       // 6. GOLDEN-HOUR COASTAL SKY DOME & PHOTOREALISTIC ATLANTIC OCEAN
       // ============================================================
+      // Sky: a huge sphere seen from inside, colored by a custom shader (GPU program)
       const skyGeo = new THREE.SphereGeometry(5200, 40, 28);
       const skyMat = new THREE.ShaderMaterial({
         side: THREE.BackSide,
@@ -1014,6 +1036,7 @@
       });
       scene.add(new THREE.Mesh(skyGeo, skyMat));
 
+      // Ocean: a large grid whose points are moved into waves on the GPU
       // 6000m x 6000m Subdivided Atlantic Ocean Shader
       const oceanGeo = new THREE.PlaneGeometry(6000, 6000, 180, 180);
       oceanGeo.rotateX(-Math.PI / 2);
@@ -1031,6 +1054,8 @@
           varying vec3 vNormal;
           varying float vCrest;
 
+          // Gerstner wave: moves points in circles, giving sharper crests than a plain sine wave.
+          // Also updates tangent and binormal, used to work out the surface direction for lighting.
           vec3 gerstner(vec2 pos, vec2 dir, float steep, float wl, float spd, inout vec3 tangent, inout vec3 binormal, float atten) {
             float k = 6.2831853 / wl;
             float f = k * (dot(dir, pos) - spd * uTime);
@@ -1045,6 +1070,7 @@
 
           void main() {
             vec3 pos = position;
+            // Waves fade out far from the barge
             float dist = length(pos.xz);
             float atten = 1.0 - smoothstep(450.0, 2400.0, dist);
 
@@ -1116,6 +1142,7 @@
             float viewDist = length(viewVec);
             vec3 V = viewVec / max(viewDist, 0.001);
 
+            // Small ripples: tilt the surface direction using layered noise
             // 4-octave scrolling FBM capillary micro-wave normal perturbation
             float microFade = 1.0 - smoothstep(180.0, 1600.0, viewDist);
             vec2 uv1 = vWorldPos.xz * 0.14 + vec2(uTime * 0.42, uTime * 0.28);
@@ -1128,6 +1155,7 @@
             vec3 microN = normalize(vec3((h0 - hx) * 1.35 * microFade, 1.0, (h0 - hz) * 1.35 * microFade));
             vec3 N = normalize(vNormal + vec3(microN.x, 0.0, microN.z) * 0.72);
 
+            // Fresnel: water reflects more of the sky when viewed at a shallow angle
             // Schlick Fresnel (NaN-safe pow)
             float NoV = max(dot(N, V), 0.001);
             float fresnel = 0.02 + 0.98 * pow(max(1.0 - NoV, 0.0001), 5.0);
@@ -1155,6 +1183,7 @@
             float foamNoise = fbm4(vWorldPos.xz * 0.22 + vec2(uTime * 0.2, -uTime * 0.15));
             float whitecap = smoothstep(0.66, 0.92, vCrest * foamNoise * 1.45) * microFade * 0.40;
 
+            // Foam around the barge, and spray pushed outward by the engine exhaust
             // Animated white foam ring hugging ASDS-01 barge hull (54m x 34m)
             float bx = max(abs(vWorldPos.x) - 27.2, 0.0);
             float bz = max(abs(vWorldPos.z) - 17.2, 0.0);
@@ -1184,6 +1213,7 @@
       // ============================================================
       // 7. ASDS-01 AUTONOMOUS RECOVERY BARGE (54m x 34m)
       // ============================================================
+      // The barge is visual only: landing is judged by height and distance from (0, 0)
       const bargeGroup = new THREE.Group();
       scene.add(bargeGroup);
 
@@ -1306,6 +1336,7 @@
       // ============================================================
       // 8. PHOTOREALISTIC ORBITAL BOOSTER MODEL ("APOGEE-1", 22m tall)
       // ============================================================
+      // Everything added to boosterGroup moves and tilts together with the rocket
       const boosterGroup = new THREE.Group();
       scene.add(boosterGroup);
 
@@ -1330,6 +1361,7 @@
       boosterGroup.add(interstageRim);
 
       // 4 Waffle-Patterned Titanium Grid Fins (deflect dynamically with pitch/roll)
+      // i runs over the four sides of the rocket, 90 degrees apart
       const gridFins = [];
       for (let i = 0; i < 4; i++) {
         const ang = (i / 4) * Math.PI * 2;
@@ -1383,6 +1415,7 @@
         boosterGroup.add(bell);
       }
 
+      // The center engine sits on its own pivot so it can swivel (gimbal)
       const centerEnginePivot = new THREE.Group();
       centerEnginePivot.position.y = -9.5;
       const centerBell = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.44, 0.96, 16), engineBellMat);
@@ -1420,6 +1453,7 @@
       boosterGroup.add(centerEnginePivot);
 
       // 4 Landing Legs: Crisp Off-White Outer Fairings + Dark-Grey Carbon Inner Frames + Silver Hydraulic Struts
+      // Each leg rotates about a hinge near the base; legDeploy (0 to 1) sets the angle
       const legPivots = [];
       for (let i = 0; i < 4; i++) {
         const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
@@ -1456,6 +1490,7 @@
       const puffGeo = new THREE.DodecahedronGeometry(0.85, 0);
       const debrisGeo = new THREE.BoxGeometry(1.3, 0.45, 0.9);
 
+      // Create one short-lived puff (steam, smoke or fire) with a velocity, size and lifetime
       function spawnParticle(x, y, z, vx, vy, vz, colorHex, size, life, grow, opacity) {
         const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: opacity || 0.75, depthWrite: false });
         const mesh = new THREE.Mesh(puffGeo, mat);
@@ -1465,6 +1500,7 @@
         particles.push({ mesh, vx, vy, vz, life, maxLife: life, size, grow: grow || 2.5, baseOp: opacity || 0.75 });
       }
 
+      // Crash effect: fireball puffs plus tumbling chunks of debris
       function spawnExplosion(x, y, z) {
         for (let i = 0; i < 65; i++) {
           const ang = Math.random() * Math.PI * 2;
@@ -1490,6 +1526,7 @@
         }
       }
 
+      // Remove all effects and free their materials before a new attempt
       function clearFX() {
         for (const p of particles) { scene.remove(p.mesh); p.mesh.material.dispose(); }
         particles.length = 0;
@@ -1500,6 +1537,7 @@
       // ============================================================
       // 10. SIMULATION STATE, CAMERAS & CONTROLS
       // ============================================================
+      // gameState is 'FLYING', 'LANDED' or 'CRASHED'
       let gameState = 'FLYING';
       let autopilotEnabled = false;
       let simTime = 0;
@@ -1524,6 +1562,7 @@
       let isDragging = false;
       let lastMX = 0, lastMY = 0;
 
+      // The booster's live state: position, velocity, tilt (rx, rz), spin (wx, wz) and fuel
       const rocket = {
         x: 0, y: 260, z: 0,
         vx: 0, vy: -36, vz: 0,
@@ -1533,6 +1572,7 @@
         mass: DRY_MASS + MAX_FUEL,
         throttle: 0,
         rcsX: 0, rcsZ: 0,
+        // Angle between the rocket's long axis and straight up, in radians
         get tiltRad() {
           const up = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(this.rx, 0, this.rz, 'XYZ'));
           return Math.acos(Math.max(-1, Math.min(1, up.y)));
@@ -1546,12 +1586,14 @@
 
       const keys = { thrust: false, pitchFwd: false, pitchBack: false, rollLeft: false, rollRight: false };
 
+      // Start a new attempt from the chosen scenario (the last flight is kept for the chart)
       function resetSimulation() {
         if (telemetryHistory.length > 5) {
           prevHistory = telemetryHistory.slice();
         }
         const idx = parseInt(scenarioSelect.value, 10);
         let s;
+        // Index 5 = random scenario
         if (idx === 5) {
           s = {
             x: (Math.random() - 0.5) * 110,
@@ -1610,6 +1652,7 @@
       // ============================================================
       // 11. RELIABLE 3D HOVER-SLAM + CASCADED PD AUTOPILOT
       // ============================================================
+      // Autopilot: returns the throttle (0 to 1) and tilt commands (-1 to 1) for this step
       function computeAutopilot() {
         if (rocket.fuel <= 0) return { throttle: 0, rcsX: 0, rcsZ: 0 };
 
@@ -1622,11 +1665,13 @@
         const vDown = Math.max(0, -rocket.vy);
 
         // Continuous hover-slam braking acceleration
+        // Braking needed to stop in the remaining height: v^2 / (2h), plus gravity
         const hEff = Math.max(1.5, alt - 1.0);
         const aReq = (vDown * vDown) / (2 * hEff) + GRAVITY;
         const divertMargin = Math.min(92, horizDist * 1.25);
         const dStop = (vDown * vDown) / (2 * aNet * 0.74);
 
+        // Start the burn when the stopping distance (plus room to steer sideways) is reached
         if (!burnIgnited && (alt <= dStop + 14 + divertMargin || aReq > maxAccel * 0.65 || alt < 52)) {
           burnIgnited = true;
         }
@@ -1643,6 +1688,8 @@
         else if (alt > 8) gncPhase = 'HOVER SLAM';
         else gncPhase = 'FINAL TOUCHDOWN';
 
+        // PD control: aim for a speed toward the pad, then correct the speed error.
+        // The rocket can only push sideways by tilting while the engine is firing.
         // Horizontal 3D PD Guidance -> desired lateral acceleration (compensating wind)
         const kpPos = 0.28;
         const maxLatSpd = 15.0;
@@ -1665,6 +1712,7 @@
         let ayCmd = 0;
         let throttleCmd = 0;
         if (burnIgnited) {
+          // Target descent speed shrinks with height, ending at a gentle 1.6 m/s
           const vyDes = alt < 4.5 ? -1.6 : -Math.sqrt(2 * aNet * 0.68 * Math.max(0, alt - 0.8)) - 1.4;
           ayCmd = Math.max(0, 2.8 * (vyDes - rocket.vy) + GRAVITY);
           throttleCmd = Math.hypot(axCmd, ayCmd, azCmd) / maxAccel;
@@ -1672,6 +1720,7 @@
         }
 
         // Desired Tilt Vector (clamped to 22 deg, tightening to 6 deg near ground & 0 deg before contact)
+        // Turn the wanted acceleration into a lean angle
         let targetRx = 0, targetRz = 0;
         if (burnIgnited) {
           targetRz = Math.atan2(-axCmd, Math.max(1.2, ayCmd));
@@ -1689,6 +1738,7 @@
           }
         }
 
+        // Attitude control: push toward the target angle (kp) and resist the spin (kd)
         const kpAtt = 8.0;
         const kdAtt = 4.8;
         const rcsX = Math.max(-1, Math.min(1, kpAtt * (targetRx - rocket.rx) - kdAtt * rocket.wx));
@@ -1700,7 +1750,9 @@
       // ============================================================
       // 12. FIXED-TIMESTEP 3D PHYSICS STEP
       // ============================================================
+      // One physics step: read controls, apply forces, move, then check for touchdown
       function stepPhysics(dt) {
+        // After landing or crashing, only effects and timers keep running
         if (gameState !== 'FLYING') {
           updateFX(dt);
           screenShake = Math.max(0, screenShake - dt * 22);
@@ -1718,6 +1770,7 @@
         wind.curX = wind.baseX + Math.sin(simTime * 0.52 + wind.phase) * 2.5;
         wind.curZ = wind.baseZ + Math.cos(simTime * 0.44 + wind.phase) * 2.1;
 
+        // Commands come from the autopilot, or else from the keyboard and touch buttons
         let targetThrottle = 0, cmdRcsX = 0, cmdRcsZ = 0;
         if (autopilotEnabled) {
           const ap = computeAutopilot();
@@ -1736,6 +1789,7 @@
           if (keys.rollRight) cmdRcsZ -= 1;
         }
 
+        // The throttle ramps quickly toward its target instead of jumping
         rocket.throttle += (targetThrottle - rocket.throttle) * Math.min(1, dt * 16);
         if (rocket.fuel <= 0) { rocket.fuel = 0; rocket.throttle = 0; }
         rocket.rcsX = cmdRcsX;
@@ -1751,6 +1805,7 @@
         rocket.mass = DRY_MASS + rocket.fuel;
 
         // 3D Thrust + Wind + Aero Drag
+        // Thrust acts along the rocket's "up" direction, so tilting it pushes it sideways
         const upVec = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(rocket.rx, 0, rocket.rz, 'XYZ'));
         const thrustN = rocket.throttle * MAX_THRUST;
         const windFx = WIND_DRAG_COEFF * (wind.curX - rocket.vx);
@@ -1761,12 +1816,14 @@
         const ay = (upVec.y * thrustN - rocket.mass * GRAVITY + dragY) / rocket.mass;
         const az = (upVec.z * thrustN + windFz) / rocket.mass;
 
+        // A heavier rocket turns more slowly; the 0.72 term damps spin but doesn't level the rocket
         // Mass-dependent moment of inertia & RCS/Grid-fin torque
         const inertia = (rocket.mass * BOOSTER_HEIGHT * BOOSTER_HEIGHT) / 12;
         const torque = 3100000;
         const alphaX = (rocket.rcsX * torque) / inertia - rocket.wx * 0.72;
         const alphaZ = (rocket.rcsZ * torque) / inertia - rocket.wz * 0.72;
 
+        // Integrate: acceleration changes velocity, velocity changes position
         rocket.vx += ax * dt; rocket.vy += ay * dt; rocket.vz += az * dt;
         rocket.x += rocket.vx * dt; rocket.y += rocket.vy * dt; rocket.z += rocket.vz * dt;
         rocket.wx += alphaX * dt; rocket.wz += alphaZ * dt;
@@ -1813,6 +1870,7 @@
         }
       }
 
+      // Move, fade and expire particles; let debris fall and bounce
       function updateFX(dt) {
         for (let i = particles.length - 1; i >= 0; i--) {
           const p = particles[i];
@@ -1853,6 +1911,7 @@
         }
       }
 
+      // Judge the landing, then show either the score card or the crash card
       function evaluateTouchdown() {
         const vyAbs = Math.abs(rocket.vy);
         const vh = Math.hypot(rocket.vx, rocket.vz);
@@ -1885,6 +1944,7 @@
           legDeploy = 1;
           playTouchdownChime();
 
+          // Score starts at 100 and loses points for speed, tilt and distance from center
           const score = Math.round(Math.max(0, 100 - vyAbs * 6 - vh * 5 - tiltDeg * 2.5 - padDist * 1.1));
           const grade = score >= 88 ? 'GRADE S' : score >= 74 ? 'GRADE A' : 'GRADE B';
 
@@ -1909,6 +1969,7 @@
           spawnExplosion(rocket.x, 0.8, rocket.z);
           playExplosionSound();
 
+          // Only one failure reason is shown, checked in this order of priority
           let failMsg = 'Structural impact limits exceeded.';
           if (!withinOffset) failMsg = `Missed ASDS-01 landing zone (${padDist.toFixed(1)}m > ${SAFE_MAX_OFFSET}m).`;
           else if (!legsReady) failMsg = 'Landing legs were not deployed prior to touchdown.';
@@ -1930,6 +1991,7 @@
       // ============================================================
       // 13. 4 BROADCAST CAMERAS + LIVE SINGLE-RENDERER SCISSOR PiP
       // ============================================================
+      // Place a camera for one of the four views (used by both main view and PiP)
       function positionCameraForMode(cam, mode, dt, isPiP) {
         const boosterCenter = new THREE.Vector3(rocket.x, rocket.y + COM_HEIGHT, rocket.z);
         const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(rocket.rx, 0, rocket.rz, 'XYZ'));
@@ -2007,6 +2069,7 @@
           rocket.z * (1.0 - approachFactor * 0.45)
         );
 
+        // The main view glides smoothly; the PiP copy snaps straight to position
         if (isPiP) {
           cam.position.copy(desiredPos);
           cam.lookAt(targetLook);
@@ -2029,6 +2092,7 @@
         }
       }
 
+      // Copy the simulation state onto the 3D models and effects (changes no physics)
       function updateVisuals(dt, elapsed) {
         skyMat.uniforms.uTime.value = elapsed;
         oceanMat.uniforms.uTime.value = elapsed;
@@ -2087,6 +2151,7 @@
         positionCameraForMode(mainCamera, mainCamMode, dt, false);
       }
 
+      // Draw the full screen, then draw again into the small PiP rectangle on top
       function renderBroadcast() {
         const w = window.innerWidth;
         const h = window.innerHeight;
@@ -2118,6 +2183,7 @@
       // ============================================================
       // 14. BROADCAST HUD, MILESTONES & ALTITUDE vs V-SPD CHART
       // ============================================================
+      // Refresh the text, gauges, progress strip and green/amber limit pills
       function updateHUD() {
         const totalSec = Math.floor(missionClockBase + simTime);
         const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
@@ -2176,6 +2242,7 @@
         elWindReadout.textContent = `${Math.hypot(wind.curX, wind.curZ).toFixed(1)} m/s`;
       }
 
+      // Plot height against vertical speed: this attempt, the previous one and the safe zone
       function drawChart() {
         const cw = chartCanvas.width, ch = chartCanvas.height;
         chartCtx.clearRect(0, 0, cw, ch);
@@ -2239,6 +2306,7 @@
       // ============================================================
       // 15. INPUT & UI EVENT LISTENERS
       // ============================================================
+      // Key down sets a flag and key up clears it, so held keys act continuously
       window.addEventListener('keydown', (e) => {
         initAudio();
         const k = e.key.toLowerCase();
@@ -2284,6 +2352,7 @@
       }, { passive: true });
 
       // Mobile touch controls
+      // On-screen buttons set the same flags as the keyboard
       const bindTouch = (id, prop) => {
         const b = document.getElementById(id);
         if (!b) return;
@@ -2351,6 +2420,7 @@
       // ============================================================
       let lastTime = 0, accumulator = 0, hudTimer = 0, elapsed = 0;
 
+      // Runs once per screen refresh: physics in fixed steps, then drawing, then HUD (20x a second)
       function animate(ts) {
         if (!lastTime) lastTime = ts;
         const dt = Math.min((ts - lastTime) / 1000, 0.1);
