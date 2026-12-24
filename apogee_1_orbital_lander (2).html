@@ -1649,7 +1649,7 @@
         drawChart();
       }
 
-        // ============================================================
+      // ============================================================
       // 11. RELIABLE 3D HOVER-SLAM + CASCADED PD AUTOPILOT
       // ============================================================
       // Autopilot: returns the throttle (0 to 1) and tilt commands (-1 to 1) for this step
@@ -1733,7 +1733,7 @@
    } else {
      autopilotPID.intZ *= 0.95;
    }
-        const vlatMult = Math.min(1,Math.max(1.67*(dStop + 14 + divertMargin)/alt,0));
+        const vlatMult = Math.min(1,Math.max((dStop + 14 + divertMargin)/alt,0));
         const vxDes = vlatMult*Math.max(-maxLatSpd, Math.min(maxLatSpd, -kpPos * rocket.x + kiPos * autopilotPID.intX));
         const vzDes = vlatMult*Math.max(-maxLatSpd, Math.min(maxLatSpd, -kpPos * rocket.z + kiPos * autopilotPID.intZ));
 
@@ -1775,6 +1775,7 @@
           
         }
 
+        
 
         // Desired Tilt Vector (clamped to 22 deg, tightening to 6 deg near ground & 0 deg before contact)
         // Turn the wanted acceleration into a lean angle
@@ -1803,6 +1804,7 @@
 
         return { throttle: Math.max(0, Math.min(1, throttleCmd)), rcsX, rcsZ };
       }
+
       // ============================================================
       // 12. FIXED-TIMESTEP 3D PHYSICS STEP
       // ============================================================
@@ -1829,7 +1831,7 @@
         // Commands come from the autopilot, or else from the keyboard and touch buttons
         let targetThrottle = 0, cmdRcsX = 0, cmdRcsZ = 0;
         if (autopilotEnabled) {
-          const ap = computeAutopilot();
+          const ap = computeAutopilot(dt);
           targetThrottle = ap.throttle;
           cmdRcsX = ap.rcsX;
           cmdRcsZ = ap.rcsZ;
